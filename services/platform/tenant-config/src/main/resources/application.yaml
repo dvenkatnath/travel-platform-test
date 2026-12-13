@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: tenant-config
+  datasource:
+    # Shared control-plane database (non-personal configuration only). Local default matches infra/local.
+    url: ${CONTROL_PLANE_DB_URL:jdbc:postgresql://localhost:5432/control_plane}
+    username: ${CONTROL_PLANE_DB_USER:travel}
+    password: ${CONTROL_PLANE_DB_PASSWORD:local-only}
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
