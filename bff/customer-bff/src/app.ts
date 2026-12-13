@@ -78,7 +78,10 @@ export function buildApp(deps: Deps): FastifyInstance {
   app.get("/api/session", async (req, reply) => {
     const s = requireSession(req, reply);
     if (!s) return reply;
-    return { tenant: s.tenant, firstName: s.firstName, segment: s.segment, pointsBalance: s.pointsBalance, eligibleFareTypes: s.eligibleFareTypes };
+    return {
+      tenant: s.tenant, firstName: s.firstName, segment: s.segment, pointsBalance: s.pointsBalance,
+      eligibleFareTypes: s.eligibleFareTypes, profile: s.profile ?? {},
+    };
   });
 
   app.get("/api/experience", async (req, reply) => {
@@ -116,6 +119,81 @@ export function buildApp(deps: Deps): FastifyInstance {
     });
     const body = await res.json().catch(() => ({ detail: "Flights are unavailable right now." }));
     return reply.code(res.status).send(body);
+  });
+
+  // --- Checkout -----------------------------------------------------------------------
+
+  const json = { "Content-Type": "application/json" };
+  const tenantHeaders = (s: Session) => ({ ...json, "X-Tenant-Id": s.tenant });
+  const customerContext = (s: Session) => ({ segment: s.segment, eligibleFareTypes: s.eligibleFareTypes });
+
+  /** Live points balance from the bank's loyalty system. 503 tells the app to hide the points option. */
+  app.get("/api/points", async (req, reply) => {
+    const s = requireSession(req, reply);
+    if (!s) return reply;
+    const res = await deps.fetch(`${config.loyaltyUrl}/api/v1/members/${encodeURIComponent(s.sub)}/points`, { headers: tenantHeaders(s) })
+      .catch(() => null);
+    if (!res?.ok) return reply.code(503).send({ detail: "Points are unavailable right now." });
+    return res.json();
+  });
+
+  interface QuoteBody { offerRef: string; search: Record<string, unknown> }
+
+  /** Checkout price for the chosen fare. Net price, margin and supplier stay on the server. */
+  app.post<{ Body: QuoteBody }>("/api/flights/quote", async (req, reply) => {
+    const s = requireSession(req, reply);
+    if (!s) return reply;
+    const { offerRef, search } = req.body ?? ({} as QuoteBody);
+    const res = await deps.fetch(`${config.srpUrl}/api/v1/flights/quote`, {
+      method: "POST", headers: tenantHeaders(s),
+      body: JSON.stringify({ offerRef, search, customer: customerContext(s) }),
+    });
+    if (res.status === 410 || res.status === 403) return reply.code(410).send({ detail: "This fare is no longer available." });
+    if (!res.ok) return reply.code(res.status === 400 ? 400 : 502).send({ detail: "Could not check the price. Please try again." });
+    const q = (await res.json()) as Record<string, any>;
+    const discounted = Number(q.discount?.amount ?? 0) > 0;
+    return {
+      offerRef: q.offerRef, segments: q.segments, fareFamily: q.fareFamily, fareType: q.fareType,
+      refundable: q.refundable, checkedBaggageKg: q.checkedBaggageKg, seatsLeft: q.seatsLeft, expiresAt: q.expiresAt,
+      price: q.sell, strikePrice: discounted ? q.gross : null, promotion: q.promotion ?? null,
+    };
+  });
+
+  /** Starts a booking for the signed-in customer. Who the customer is comes from the session only. */
+  app.post<{ Body: Record<string, unknown> }>("/api/bookings", async (req, reply) => {
+    const s = requireSession(req, reply);
+    if (!s) return reply;
+    const { offerRef, search, expectedPrice, pointsToUse, payment, travellers, contact } = req.body ?? {};
+    const res = await deps.fetch(`${config.bookingUrl}/api/v1/bookings`, {
+      method: "POST", headers: tenantHeaders(s),
+      body: JSON.stringify({
+        customer: { ref: s.sub, ...customerContext(s) },
+        offerRef, search, expectedPrice, pointsToUse: pointsToUse ?? 0, payment, travellers, contact,
+      }),
+    });
+    const body = await res.json().catch(() => ({ detail: "Booking is unavailable right now." }));
+    return reply.code(res.status).send(body);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/bookings/:id", async (req, reply) => {
+    const s = requireSession(req, reply);
+    if (!s) return reply;
+    if (!/^BK[A-Z0-9]{8}$/.test(req.params.id)) return reply.code(404).send({ detail: "Booking not found." });
+    const res = await deps.fetch(
+      `${config.bookingUrl}/api/v1/bookings/${req.params.id}?customerRef=${encodeURIComponent(s.sub)}`, { headers: tenantHeaders(s) });
+    if (res.status === 404) return reply.code(404).send({ detail: "Booking not found." });
+    if (!res.ok) return reply.code(502).send({ detail: "Could not load the booking." });
+    reply.header("Cache-Control", "no-store");
+    return res.json();
+  });
+
+  app.get("/api/trips", async (req, reply) => {
+    const s = requireSession(req, reply);
+    if (!s) return reply;
+    const res = await deps.fetch(`${config.bookingUrl}/api/v1/customers/${encodeURIComponent(s.sub)}/bookings`, { headers: tenantHeaders(s) })
+      .catch(() => null);
+    if (!res?.ok) return reply.code(502).send({ detail: "Trips are unavailable right now." });
+    return res.json();
   });
 
   app.get("/healthz", async () => ({ status: "UP" }));

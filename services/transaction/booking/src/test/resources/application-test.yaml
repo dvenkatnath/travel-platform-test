@@ -1,0 +1,24 @@
+tp:
+  tenancy:
+    # Test databases are created empty; the marker check is covered in libs/java/tenancy.
+    verify-marker: false
+    tenants:
+      aurora:
+        display-name: Aurora Bank
+        jdbc-url: jdbc:h2:mem:aurora-booking;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+        username: sa
+        password: ""
+      meridian:
+        display-name: Meridian Bank
+        jdbc-url: jdbc:h2:mem:meridian-booking;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+        username: sa
+        password: ""
+      # Overrides the local Postgres entry the main config imports.
+      saffron:
+        display-name: Saffron Finance
+        jdbc-url: jdbc:h2:mem:saffron-booking;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+        username: sa
+        password: ""
+  booking:
+    temporal:
+      mode: embedded

@@ -1,8 +1,10 @@
 package com.travelplatform.connector.mock;
 
+import com.travelplatform.connector.BookingRequest;
 import com.travelplatform.connector.ConnectorDescriptor;
 import com.travelplatform.connector.SupplierCall;
 import com.travelplatform.connector.SupplierConnector;
+import com.travelplatform.connector.SupplierBooking;
 import com.travelplatform.connector.SupplierException;
 import com.travelplatform.model.FareBreakdown;
 import com.travelplatform.model.FareOffer;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 /** A supplier connector backed by {@link MockSchedule}, priced and behaving per its {@link MockSupplierProfile}. */
@@ -33,6 +36,17 @@ public final class MockSupplierConnector implements SupplierConnector {
             FareType.CORPORATE, new BigDecimal("0.95"));
 
     private static final Duration OFFER_VALIDITY = Duration.ofMinutes(20);
+
+    /**
+     * Demo trigger: a traveller with this last name makes the supplier reject the booking, so a
+     * demo can show the booking saga undoing the points hold and the card authorisation.
+     */
+    public static final String SOLD_OUT_SURNAME = "Soldout";
+
+    private static final String PNR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    private final Map<String, SupplierBooking> bookingsByKey = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> cancelled = new ConcurrentHashMap<>();
 
     private final MockSupplierProfile profile;
     private final ConnectorDescriptor descriptor;
@@ -66,6 +80,38 @@ public final class MockSupplierConnector implements SupplierConnector {
     public Optional<FareOffer> reprice(String offerId, FlightSearchRequest originalRequest, SupplierCall call) {
         BigDecimal drift = BigDecimal.ONE.add(profile.repriceDrift());
         return offers(originalRequest, drift).stream().filter(o -> o.offerId().equals(offerId)).findFirst();
+    }
+
+    @Override
+    public SupplierBooking book(BookingRequest request, SupplierCall call) {
+        return bookingsByKey.computeIfAbsent(request.idempotencyKey(), key -> {
+            if (request.travellers().stream().anyMatch(t -> t.lastName().equalsIgnoreCase(SOLD_OUT_SURNAME))) {
+                return SupplierBooking.rejected("The airline has no seats left at this fare");
+            }
+            Optional<FareOffer> offer = offers(request.search(), BigDecimal.ONE).stream()
+                    .filter(o -> o.offerId().equals(request.offerId()))
+                    .findFirst();
+            if (offer.isEmpty()) {
+                return SupplierBooking.rejected("This fare is no longer available");
+            }
+            Random random = new Random(key.hashCode());
+            StringBuilder pnr = new StringBuilder();
+            for (int i = 0; i < 6; i++) {
+                pnr.append(PNR_ALPHABET.charAt(random.nextInt(PNR_ALPHABET.length())));
+            }
+            String supplierRef = profile.id().value() + "-" + Integer.toUnsignedString(key.hashCode(), 36);
+            return SupplierBooking.confirmed(pnr.toString(), supplierRef, offer.get().price().netTotal());
+        });
+    }
+
+    @Override
+    public void cancel(String supplierRef, SupplierCall call) {
+        cancelled.put(supplierRef, true);
+    }
+
+    /** For tests and the demo console: whether a booking was cancelled. */
+    public boolean isCancelled(String supplierRef) {
+        return cancelled.containsKey(supplierRef);
     }
 
     private List<FareOffer> offers(FlightSearchRequest request, BigDecimal drift) {

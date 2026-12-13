@@ -1,4 +1,4 @@
-import type { Customer, Experience, Search } from "../api";
+import type { Booking, Customer, Experience, Points, Search } from "../api";
 import { tokensForExperience } from "../theme/themes";
 import { widgetFor } from "../widgets/registry";
 import { Header } from "./Header";
@@ -9,12 +9,14 @@ interface Props {
   search: Search;
   onSearchChange: (s: Search) => void;
   onSubmit: () => void;
+  points?: Points | null;
+  trips?: Booking[] | null;
 }
 
 /** Home is composed from the bank's layout: widgets render in the order the bank chose. */
-export function Home({ experience, customer, search, onSearchChange, onSubmit }: Props) {
+export function Home({ experience, customer, search, onSearchChange, onSubmit, points = null, trips = null }: Props) {
   const tokens = tokensForExperience(experience);
-  const props = { experience, customer, tokens, search, onSearchChange, onSubmit };
+  const props = { experience, customer, tokens, search, onSearchChange, onSubmit, points, trips };
   return (
     <>
       <Header experience={experience} />

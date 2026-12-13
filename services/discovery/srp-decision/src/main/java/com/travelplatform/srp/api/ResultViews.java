@@ -88,5 +88,38 @@ final class ResultViews {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Supplier and offer id from an {@link #offerRef(PricedFare)}; IllegalArgumentException if malformed. */
+    static String[] decodeOfferRef(String ref) {
+        String raw;
+        try {
+            raw = new String(Base64.getUrlDecoder().decode(ref), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("offerRef is not valid");
+        }
+        int bar = raw.indexOf('|');
+        if (bar <= 0 || bar == raw.length() - 1) {
+            throw new IllegalArgumentException("offerRef is not valid");
+        }
+        return new String[] {raw.substring(0, bar), raw.substring(bar + 1)};
+    }
+
+    /**
+     * A priced offer for checkout. Includes net, markup and margin: for the booking service and
+     * the BFF only, which shows the customer the sell price and the offer, never the margin.
+     */
+    record QuoteView(String offerRef, String supplierId, String offerId, String journeyKey, List<SegmentView> segments,
+                     String fareFamily, String fareType, boolean refundable, int checkedBaggageKg, int seatsLeft,
+                     java.time.Instant expiresAt, MoneyView net, MoneyView markup, MoneyView gross, MoneyView discount,
+                     String promotion, MoneyView sell, MoneyView margin) {
+        static QuoteView of(PricedFare f) {
+            return new QuoteView(ResultViews.offerRef(f), f.offer().supplierId().value(), f.offer().offerId(),
+                    f.offer().itinerary().journeyKey(), f.offer().itinerary().segments().stream().map(SegmentView::of).toList(),
+                    f.offer().fareFamily(), f.offer().fareType().name(), f.offer().refundable(), f.offer().checkedBaggageKg(),
+                    f.offer().seatsLeft(), f.offer().expiresAt(), MoneyView.of(f.net()), MoneyView.of(f.markup()),
+                    MoneyView.of(f.gross()), MoneyView.of(f.discount()), f.discounted() ? f.promotion().label() : null,
+                    MoneyView.of(f.sell()), MoneyView.of(f.margin()));
+        }
+    }
+
     private ResultViews() {}
 }

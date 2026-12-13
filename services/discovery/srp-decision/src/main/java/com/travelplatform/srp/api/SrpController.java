@@ -28,6 +28,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import com.travelplatform.model.SupplierId;
 
 /**
  * Results for the customer BFF, and policy read, write and simulation for the console BFF.
@@ -56,6 +59,8 @@ class SrpController {
 
     record ResultsRequest(@NotNull @Valid Search search, Customer customer, SortOrder sort) {}
 
+    record QuoteRequest(@NotNull String offerRef, @NotNull @Valid Search search, Customer customer) {}
+
     record SimulateRequest(@NotNull SrpPolicy policy, @NotNull @Valid Search search, Customer customer) {}
 
     private final SrpService service;
@@ -68,6 +73,15 @@ class SrpController {
     ResultsView results(@RequestHeader("X-Tenant-Id") String tenant, @Valid @RequestBody ResultsRequest request) {
         return ResultsView.of(service.results(checked(tenant), request.search().toDomain(), customer(request.customer()),
                 request.sort() == null ? SortOrder.RECOMMENDED : request.sort()));
+    }
+
+    /** 200 with the checkout price, 410 when the fare is gone, 403 when the customer may not buy it. */
+    @PostMapping("/flights/quote")
+    ResponseEntity<ResultViews.QuoteView> quote(@RequestHeader("X-Tenant-Id") String tenant, @Valid @RequestBody QuoteRequest request) {
+        String[] ref = ResultViews.decodeOfferRef(request.offerRef());
+        return service.quote(checked(tenant), new SupplierId(ref[0]), ref[1], request.search().toDomain(), customer(request.customer()))
+                .map(q -> ResponseEntity.ok(ResultViews.QuoteView.of(q)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.GONE).build());
     }
 
     @GetMapping("/tenants/{tenant}/srp/policy")

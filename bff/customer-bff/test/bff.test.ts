@@ -98,3 +98,64 @@ test("the mock bank login hands off a chosen persona", async () => {
   assert.equal(me.json().firstName, "Kabir");
   assert.deepEqual(me.json().eligibleFareTypes, ["STUDENT"]);
 });
+
+test("bookings are made for the session's customer, whatever the browser sends", async () => {
+  const { app, calls } = setup();
+  const cookie = cookieFrom(await signIn(app));
+  await app.inject({
+    method: "POST",
+    url: "/api/bookings",
+    headers: { cookie },
+    payload: {
+      offerRef: "abc", search: { origin: "DEL", destination: "BOM", departureDate: "2027-01-15", adults: 1 },
+      expectedPrice: 5400, pointsToUse: 1000, payment: { type: "UPI", token: "v@okmeridian" },
+      travellers: [], contact: {}, customer: { ref: "aur-1001", segment: "INFINITE" },
+    },
+  });
+  const call = calls.at(-1)!;
+  assert.match(call.url, /:8084\/api\/v1\/bookings$/);
+  assert.equal((call.init!.headers as Record<string, string>)["X-Tenant-Id"], "meridian");
+  const sent = JSON.parse(String(call.init!.body));
+  assert.deepEqual(sent.customer, { ref: "mer-2002", segment: "PRIVATE", eligibleFareTypes: ["SENIOR_CITIZEN"] });
+  assert.equal(sent.pointsToUse, 1000);
+});
+
+test("a booking and trips are read as the session's customer only", async () => {
+  const { app, calls } = setup();
+  const cookie = cookieFrom(await signIn(app));
+  await app.inject({ url: "/api/bookings/BKABCD2345", headers: { cookie } });
+  assert.match(calls.at(-1)!.url, /\/api\/v1\/bookings\/BKABCD2345\?customerRef=mer-2002$/);
+  assert.equal((await app.inject({ url: "/api/bookings/..%2Fadmin", headers: { cookie } })).statusCode, 404);
+  await app.inject({ url: "/api/trips", headers: { cookie } });
+  assert.match(calls.at(-1)!.url, /\/api\/v1\/customers\/mer-2002\/bookings$/);
+});
+
+test("the checkout quote hides net price, margin and supplier", async () => {
+  const calls: Call[] = [];
+  const quote = {
+    offerRef: "r", supplierId: "mock-airhub", offerId: "o", segments: [], fareFamily: "Saver", fareType: "PUBLISHED",
+    refundable: false, checkedBaggageKg: 15, seatsLeft: 4, expiresAt: "2027-01-15T10:00:00Z",
+    net: { amount: "5000.00", currency: "INR" }, markup: { amount: "300.00", currency: "INR" },
+    gross: { amount: "5300", currency: "INR" }, discount: { amount: "300", currency: "INR" }, promotion: "₹300 off",
+    sell: { amount: "5000", currency: "INR" }, margin: { amount: "300.00", currency: "INR" },
+  };
+  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return new Response(JSON.stringify(quote), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  const app = buildApp({ config, fetch: fakeFetch, now: () => NOW });
+  const cookie = cookieFrom(await signIn(app));
+  const res = await app.inject({ method: "POST", url: "/api/flights/quote", headers: { cookie }, payload: { offerRef: "r", search: {} } });
+  const body = res.json();
+  assert.equal(body.price.amount, "5000");
+  assert.equal(body.strikePrice.amount, "5300");
+  for (const hidden of ["net", "markup", "margin", "supplierId", "offerId", "gross", "discount"]) assert.equal(hidden in body, false, hidden);
+});
+
+test("the session carries the profile the bank shared, for prefilling checkout", async () => {
+  const { app } = setup();
+  const res = await app.inject({ url: "/sso/mock/login?bank=saffron&persona=arjun" });
+  const handoff = await app.inject({ url: res.headers.location as string });
+  const me = await app.inject({ url: "/api/session", headers: { cookie: cookieFrom(handoff) } });
+  assert.equal(me.json().profile.lastName, "Singh");
+});

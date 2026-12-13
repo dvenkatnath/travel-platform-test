@@ -2,12 +2,18 @@ package com.travelplatform.connector.certification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.travelplatform.connector.BookingRequest;
+import com.travelplatform.connector.SupplierBooking;
 import com.travelplatform.connector.SupplierCall;
 import com.travelplatform.connector.SupplierConnector;
+import com.travelplatform.model.Contact;
 import com.travelplatform.model.FareOffer;
 import com.travelplatform.model.FareType;
 import com.travelplatform.model.FlightSearchRequest;
 import com.travelplatform.model.PassengerMix;
+import com.travelplatform.model.PaxType;
+import com.travelplatform.model.Traveller;
+import java.util.ArrayList;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -120,6 +126,45 @@ public abstract class ConnectorCertificationSuite {
     @Test
     void repricingAnUnknownOfferReturnsEmpty() {
         assertThat(connector().reprice("no-such-offer", servedRoute(), call())).isEmpty();
+    }
+
+    @Test
+    void booksAnOfferOnceForTheSameIdempotencyKey() {
+        SupplierConnector connector = connector();
+        FlightSearchRequest request = servedRoute();
+        FareOffer offer = connector.searchFlights(request, call()).getFirst();
+        BookingRequest booking = bookingFor(offer, request, "cert-" + System.nanoTime());
+        SupplierBooking first = connector.book(booking, call());
+        assertThat(first.isConfirmed()).as("booking of %s: %s", offer.offerId(), first.reason()).isTrue();
+        assertThat(first.pnr()).isNotBlank();
+        assertThat(connector.book(booking, call())).as("retry with the same key").isEqualTo(first);
+        connector.cancel(first.supplierRef(), call());
+        connector.cancel(first.supplierRef(), call());
+    }
+
+    @Test
+    void rejectsBookingAnUnknownOffer() {
+        FlightSearchRequest request = servedRoute();
+        FareOffer offer = connector().searchFlights(request, call()).getFirst();
+        BookingRequest booking = bookingFor(offer, request, "cert-" + System.nanoTime());
+        BookingRequest unknown = new BookingRequest("no-such-offer", request, booking.travellers(), booking.contact(), booking.idempotencyKey());
+        assertThat(connector().book(unknown, call()).isConfirmed()).isFalse();
+    }
+
+    /** Sandbox-safe travellers for the served route's passenger mix. */
+    protected BookingRequest bookingFor(FareOffer offer, FlightSearchRequest request, String key) {
+        List<Traveller> travellers = new ArrayList<>();
+        PassengerMix pax = request.passengers();
+        for (int i = 0; i < pax.adults(); i++) {
+            travellers.add(new Traveller(PaxType.ADULT, "Ms", "Test", "Adult" + (char) ('a' + i), null));
+        }
+        for (int i = 0; i < pax.children(); i++) {
+            travellers.add(new Traveller(PaxType.CHILD, "Mstr", "Test", "Child" + (char) ('a' + i), request.departureDate().minusYears(8)));
+        }
+        for (int i = 0; i < pax.infants(); i++) {
+            travellers.add(new Traveller(PaxType.INFANT, "", "Test", "Infant" + (char) ('a' + i), request.departureDate().minusMonths(10)));
+        }
+        return new BookingRequest(offer.offerId(), request, travellers, new Contact("sandbox@example.com", "+91 90000 00000"), key);
     }
 
     private List<FareOffer> search() {

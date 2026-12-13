@@ -17,6 +17,11 @@ export interface HandoffClaims {
   /** Special fares the bank vouches the customer may buy. */
   eligibleFareTypes: string[];
   pointsBalance: number;
+  /**
+   * Optional profile the bank shares so checkout can be prefilled (DPDP: shared with the
+   * customer's consent, used only for this booking). Names as on the customer's ID.
+   */
+  profile?: { title?: string; lastName?: string; email?: string; phone?: string };
   /** Expiry, seconds since epoch. Hand-off tokens live for a minute or two. */
   exp: number;
 }

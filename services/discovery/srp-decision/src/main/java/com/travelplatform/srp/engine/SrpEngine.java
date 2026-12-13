@@ -36,6 +36,19 @@ public final class SrpEngine {
             .comparing(PricedFare::sell)
             .thenComparing(PricedFare::margin, Comparator.reverseOrder());
 
+    /**
+     * Prices one offer the customer chose, with the same rules as the results page, so the price
+     * at checkout matches what was shown unless the supplier's net price moved.
+     *
+     * @throws NotEligibleException when the customer may not buy this fare type
+     */
+    public PricedFare quote(FareOffer offer, SrpPolicy policy, CustomerContext customer, LocalDate today) {
+        if (!customer.mayBuy(offer.fareType())) {
+            throw new NotEligibleException(offer.fareType());
+        }
+        return new Pricer(policy, customer, today).price(offer);
+    }
+
     public SrpResult decide(List<FareOffer> offers, SrpPolicy policy, CustomerContext customer, SortOrder sort, LocalDate today) {
         List<FareOffer> eligible = offers.stream().filter(o -> customer.mayBuy(o.fareType())).toList();
         int ineligible = offers.size() - eligible.size();

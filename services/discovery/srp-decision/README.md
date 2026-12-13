@@ -14,6 +14,7 @@ curl -s -X POST localhost:8083/api/v1/flights/results -H 'X-Tenant-Id: aurora' -
 | Method and path | Use |
 | --- | --- |
 | `POST /api/v1/flights/results` | Ranked journeys with fare choices, sort-tab values and the explained top pick |
+| `POST /api/v1/flights/quote` | Checkout price for one chosen fare (`offerRef`): re-priced by its supplier, priced by the same policy as results; 410 when gone, 403 when the customer may not buy it |
 | `GET` / `PUT /api/v1/tenants/{id}/srp/policy` | Read or replace a bank's policy |
 | `POST /api/v1/tenants/{id}/srp/simulate` | Compare a draft policy with the live one on the same search |
 

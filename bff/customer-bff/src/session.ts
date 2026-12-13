@@ -9,6 +9,7 @@ export interface Session {
   segment: string;
   eligibleFareTypes: string[];
   pointsBalance: number;
+  profile: { title?: string; lastName?: string; email?: string; phone?: string };
   /** Expiry, seconds since epoch. */
   exp: number;
 }
@@ -24,6 +25,7 @@ export function sessionFrom(claims: HandoffClaims, nowSeconds: number): Session 
     segment: claims.segment,
     eligibleFareTypes: claims.eligibleFareTypes,
     pointsBalance: claims.pointsBalance,
+    profile: claims.profile ?? {},
     exp: nowSeconds + SESSION_SECONDS,
   };
 }

@@ -1,5 +1,7 @@
 package com.travelplatform.supply.api;
 
+import com.travelplatform.connector.SupplierException;
+import com.travelplatform.supply.booking.SupplierBookingService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,6 +16,19 @@ class ApiErrors {
     @ExceptionHandler(Tenants.UnknownTenantException.class)
     ProblemDetail unknownTenant(Tenants.UnknownTenantException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
+    }
+
+    @ExceptionHandler(SupplierBookingService.SupplierNotAvailableException.class)
+    ProblemDetail supplierNotAvailable(SupplierBookingService.SupplierNotAvailableException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    @ExceptionHandler(SupplierException.class)
+    ProblemDetail supplierFailed(SupplierException e) {
+        HttpStatus status = e.kind() == SupplierException.Kind.TIMEOUT ? HttpStatus.GATEWAY_TIMEOUT : HttpStatus.BAD_GATEWAY;
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, "Supplier did not complete the request");
+        problem.setProperty("kind", e.kind().name());
+        return problem;
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)

@@ -22,6 +22,7 @@ import java.util.Currency;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -58,6 +59,30 @@ public class GatewayOfferSource implements OfferSource {
 
     @Override
     public List<FareOffer> search(String tenant, FlightSearchRequest request) {
+        HttpResponse<String> response = post(tenant, "/api/v1/flights/search", searchBody(request));
+        if (response.statusCode() != 200) {
+            throw new OfferSourceException("Supplier gateway answered " + response.statusCode());
+        }
+        return json.readValue(response.body(), SearchJson.class).offers().stream().map(GatewayOfferSource::toOffer).toList();
+    }
+
+    @Override
+    public Optional<FareOffer> reprice(String tenant, SupplierId supplier, String offerId, FlightSearchRequest request) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("supplierId", supplier.value());
+        body.put("offerId", offerId);
+        body.put("search", searchBody(request));
+        HttpResponse<String> response = post(tenant, "/api/v1/flights/reprice", body);
+        if (response.statusCode() == 410 || response.statusCode() == 409) {
+            return Optional.empty();
+        }
+        if (response.statusCode() != 200) {
+            throw new OfferSourceException("Supplier gateway answered " + response.statusCode());
+        }
+        return Optional.of(toOffer(json.readValue(response.body(), OfferJson.class)));
+    }
+
+    private static Map<String, Object> searchBody(FlightSearchRequest request) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("origin", request.origin().value());
         body.put("destination", request.destination().value());
@@ -66,18 +91,18 @@ public class GatewayOfferSource implements OfferSource {
         body.put("children", request.passengers().children());
         body.put("infants", request.passengers().infants());
         body.put("cabin", request.cabin().name());
-        HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(properties.url() + "/api/v1/flights/search"))
+        return body;
+    }
+
+    private HttpResponse<String> post(String tenant, String path, Object body) {
+        HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(properties.url() + path))
                 .timeout(properties.timeout())
                 .header("Content-Type", "application/json")
                 .header("X-Tenant-Id", tenant)
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
                 .build();
         try {
-            HttpResponse<String> response = http.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) {
-                throw new OfferSourceException("Supplier gateway answered " + response.statusCode());
-            }
-            return json.readValue(response.body(), SearchJson.class).offers().stream().map(GatewayOfferSource::toOffer).toList();
+            return http.send(httpRequest, HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
             throw new OfferSourceException("Supplier gateway unreachable: " + e.getMessage());
         } catch (InterruptedException e) {
