@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, SessionExpired, type Booking, type Contact, type Customer, type Experience, type PaymentChoice, type Points, type Quote, type Search, type Traveller } from "../api";
+import { api, outboundSearch, returnSearch, SessionExpired, type Booking, type Contact, type Customer, type Experience, type PaymentChoice, type Points, type Quote, type Search, type Traveller } from "../api";
 import { inr, number } from "../format";
-import { cardAmount, pointsRange, pointsValue } from "../points";
+import { cardAmount, earnPoints, pointsRange, pointsValue } from "../points";
 import { Header } from "./Header";
 
 interface Props {
@@ -9,6 +9,8 @@ interface Props {
   customer: Customer;
   search: Search;
   quote: Quote;
+  /** The return flight of a round trip; paid for together with the outbound one. */
+  returnQuote?: Quote | null;
   travellers: Traveller[];
   contact: Contact;
   onBack: () => void;
@@ -21,9 +23,10 @@ interface Props {
 type MethodId = "card" | "declined" | "upi";
 
 /** Points plus pay: choose how many points, then how to pay the rest. */
-export function Pay({ experience, customer, search, quote, travellers, contact, onBack, onStarted, onSessionExpired,
+export function Pay({ experience, customer, search, quote, returnQuote = null, travellers, contact, onBack, onStarted, onSessionExpired,
   loadPoints = api.points, book = api.book }: Props) {
-  const price = Number(quote.price.amount);
+  const price = Number(quote.price.amount) + (returnQuote ? Number(returnQuote.price.amount) : 0);
+  const display = experience.branding.pointsDisplay;
   const pointsName = experience.branding.pointsName;
   const [points, setPoints] = useState<Points | null>(null);
   const [pointsDown, setPointsDown] = useState(false);
@@ -37,17 +40,18 @@ export function Pay({ experience, customer, search, quote, travellers, contact, 
     loadPoints()
       .then((p) => {
         setPoints(p);
-        const range = pointsRange(p, Number(quote.price.amount));
-        // Start halfway, a common choice, rounded to 100.
-        if (range.usable) setUse(Math.max(range.min, Math.floor(range.max / 2 / 100) * 100));
+        const range = pointsRange(p, price);
+        // Banks that present points as earned start at none (pay and earn); others start halfway, rounded to 100.
+        if (range.usable && display?.mode !== "EARN") setUse(Math.max(range.min, Math.floor(range.max / 2 / 100) * 100));
       })
       .catch((e: unknown) => (e instanceof SessionExpired ? onSessionExpired() : setPointsDown(true)));
-  }, [loadPoints, quote, onSessionExpired]);
+  }, [loadPoints, price, onSessionExpired]);
 
   const rate = points ? Number(points.programme.rupeesPerPoint) : 0;
   const range = points ? pointsRange(points, price) : null;
   const toPay = cardAmount(price, use, rate);
   const bankName = experience.tenant.displayName;
+  const earned = display?.mode === "EARN" && points ? earnPoints(toPay, Number(display.earnPercent), rate) : 0;
 
   const payment = (): PaymentChoice =>
     method === "upi" ? { type: "UPI", token: upi.trim() }
@@ -57,7 +61,11 @@ export function Pay({ experience, customer, search, quote, travellers, contact, 
     setBusy(true);
     setError(null);
     try {
-      const started = await book({ offerRef: quote.offerRef, search, expectedPrice: price, pointsToUse: use, payment: payment(), travellers, contact });
+      const started = await book({
+        offerRef: quote.offerRef, search: outboundSearch(search), expectedPrice: Number(quote.price.amount), pointsToUse: use,
+        payment: payment(), travellers, contact,
+        ...(returnQuote ? { returnOfferRef: returnQuote.offerRef, returnSearch: returnSearch(search), returnExpectedPrice: Number(returnQuote.price.amount) } : {}),
+      });
       onStarted(started);
     } catch (e) {
       if (e instanceof SessionExpired) onSessionExpired();
@@ -126,9 +134,19 @@ export function Pay({ experience, customer, search, quote, travellers, contact, 
         )}
 
         <section className="card summary" aria-label="Price summary">
-          <div className="sum-row"><span>Fare for {travellers.length} {travellers.length === 1 ? "traveller" : "travellers"}</span><span>{inr(price)}</span></div>
+          {returnQuote ? (
+            <>
+              <div className="sum-row"><span>Flight out</span><span>{inr(quote.price.amount)}</span></div>
+              <div className="sum-row"><span>Flight back</span><span>{inr(returnQuote.price.amount)}</span></div>
+            </>
+          ) : (
+            <div className="sum-row"><span>Fare for {travellers.length} {travellers.length === 1 ? "traveller" : "travellers"}</span><span>{inr(price)}</span></div>
+          )}
           {use > 0 && <div className="sum-row promo"><span>{number(use)} {pointsName}</span><span>−{inr(pointsValue(use, rate))}</span></div>}
           <div className="sum-row total"><span>To pay now</span><span>{inr(toPay)}</span></div>
+          {earned > 0 && (
+            <div className="sum-row earn"><span>You’ll earn</span><span>{number(earned)} {pointsName}</span></div>
+          )}
           <p className="muted small">Points are only taken if the airline confirms. If anything fails, nothing is charged.</p>
         </section>
 

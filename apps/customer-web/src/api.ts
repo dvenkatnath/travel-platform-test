@@ -12,8 +12,16 @@ export interface Experience {
     logoUrl: string | null;
     effectiveFonts: { heading: string; body: string };
     pointsName: string;
+    /** How fares present points; the rupee value of a point comes from the bank's loyalty system (/api/points). */
+    pointsDisplay?: PointsDisplay;
   };
   layout: { version: number; widgets: WidgetType[] };
+}
+
+export interface PointsDisplay {
+  mode: "OFF_FARE" | "EARN";
+  /** Share of the money paid given back as points, e.g. "3" for 3%. */
+  earnPercent: string;
 }
 
 export interface Customer {
@@ -80,6 +88,20 @@ export interface Booking {
   travellers: Array<{ type: PaxType; name: string }>;
   failure: { code: string; message: string } | null;
   createdAt: string;
+  /** The outbound flight's own price; {@link price} is the whole trip. */
+  outboundPrice?: Money;
+  /** The return flight of a round trip, or null for one way. */
+  returnLeg?: ReturnLeg | null;
+}
+
+export interface ReturnLeg {
+  pnr: string | null;
+  segments: Segment[] | null;
+  search: Search;
+  fareFamily: string | null;
+  fareType: string | null;
+  promotion: string | null;
+  price: Money;
 }
 
 export interface NewBooking {
@@ -90,6 +112,10 @@ export interface NewBooking {
   payment: PaymentChoice;
   travellers: Traveller[];
   contact: Contact;
+  /** Round trips only: the chosen return fare, its search and the price the customer saw. */
+  returnOfferRef?: string;
+  returnSearch?: Search;
+  returnExpectedPrice?: number;
 }
 
 export interface Money { amount: string; currency: string }
@@ -143,7 +169,36 @@ export interface Search {
   adults: number;
   children: number;
   infants: number;
+  /** Set for a round trip: the day the customer flies back. Not sent to the flight search. */
+  returnDate?: string;
 }
+
+export const isRoundTrip = (s: Search) => Boolean(s.returnDate);
+
+/** The outbound flight's search, as the platform takes it. */
+export function outboundSearch(s: Search): Search {
+  const { returnDate: _ignored, ...leg } = s;
+  return leg;
+}
+
+/** The return flight's search: the same route reversed, on the return date. */
+export function returnSearch(s: Search): Search {
+  return { ...outboundSearch(s), origin: s.destination, destination: s.origin, departureDate: s.returnDate ?? s.departureDate };
+}
+
+export interface Hotel {
+  id: string;
+  name: string;
+  area: string;
+  stars: number;
+  rating: string;
+  perNight: Money;
+  total: Money;
+  nights: number;
+  perks: string[];
+}
+
+export interface HotelSearch { city: string; checkIn: string; checkOut: string; guests: number }
 
 export class SessionExpired extends Error {}
 
@@ -170,14 +225,16 @@ export const api = {
     call<Results>("/api/flights/results", {
       method: "POST",
       headers: JSON_HEADERS,
-      body: JSON.stringify({ ...search, sort }),
+      body: JSON.stringify({ ...outboundSearch(search), sort }),
     }),
   points: () => call<Points>("/api/points"),
   quote: (offerRef: string, search: Search) =>
-    call<Quote>("/api/flights/quote", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ offerRef, search }) }),
+    call<Quote>("/api/flights/quote", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ offerRef, search: outboundSearch(search) }) }),
   book: (booking: NewBooking) =>
     call<Booking>("/api/bookings", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(booking) }),
   booking: (id: string) => call<Booking>(`/api/bookings/${encodeURIComponent(id)}`),
   trips: () => call<Booking[]>("/api/trips"),
+  hotels: (q: HotelSearch) =>
+    call<{ hotels: Hotel[]; note: string }>("/api/hotels/search", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(q) }),
   personas: () => call<Record<string, Array<{ id: string; label: string }>>>("/sso/mock/personas"),
 };

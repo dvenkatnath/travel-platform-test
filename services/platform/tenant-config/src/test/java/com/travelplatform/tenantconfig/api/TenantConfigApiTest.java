@@ -44,6 +44,8 @@ class TenantConfigApiTest {
                 .andExpect(jsonPath("$.branding.theme").value("CLASSIC"))
                 .andExpect(jsonPath("$.branding.primaryColor").value("#0F6B53"))
                 .andExpect(jsonPath("$.branding.pointsName").value("Meridian Miles"))
+                .andExpect(jsonPath("$.branding.pointsDisplay.mode").value("EARN"))
+                .andExpect(jsonPath("$.branding.pointsDisplay.earnPercent").value("3"))
                 .andExpect(jsonPath("$.branding.effectiveFonts.heading").value("Figtree"))
                 .andExpect(jsonPath("$.layout.version").value(2))
                 .andExpect(jsonPath("$.layout.widgets", contains("TABS", "SEARCH", "BALANCE", "OFFER", "TRIPS")));
@@ -96,11 +98,14 @@ class TenantConfigApiTest {
     void updatesBrandingAndRejectsUnreadableColours() throws Exception {
         String body = """
                 {"theme":"CLASSIC","primaryColor":"#14532D","accentColor":"#FACC15",
-                 "logoUrl":"/assets/demo/aurora/logo.svg","headingFont":"Poppins","pointsName":"Aurora Rewards"}""";
+                 "logoUrl":"/assets/demo/aurora/logo.svg","headingFont":"Poppins","pointsName":"Aurora Rewards",
+                 "pointsDisplay":{"mode":"EARN","earnPercent":4.5}}""";
         mvc.perform(put("/api/v1/tenants/aurora/branding").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.effectiveFonts.heading").value("Poppins"))
-                .andExpect(jsonPath("$.effectiveFonts.body").value("Figtree"));
+                .andExpect(jsonPath("$.effectiveFonts.body").value("Figtree"))
+                .andExpect(jsonPath("$.pointsDisplay.mode").value("EARN"))
+                .andExpect(jsonPath("$.pointsDisplay.earnPercent").value("4.5"));
 
         mvc.perform(put("/api/v1/tenants/aurora/branding").contentType(MediaType.APPLICATION_JSON)
                         .content(body.replace("#14532D", "#FDE68A")))

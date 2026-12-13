@@ -2,6 +2,7 @@ package com.travelplatform.tenantconfig.store;
 
 import com.travelplatform.tenantconfig.domain.BrandColor;
 import com.travelplatform.tenantconfig.domain.Branding;
+import com.travelplatform.tenantconfig.domain.PointsDisplay;
 import com.travelplatform.tenantconfig.domain.Layout;
 import com.travelplatform.tenantconfig.domain.LayoutVersion;
 import com.travelplatform.tenantconfig.domain.Tenant;
@@ -44,7 +45,7 @@ public class TenantConfigStore {
 
     public Optional<Branding> findBranding(TenantKey id) {
         return jdbc.sql("""
-                SELECT theme, primary_color, accent_color, logo_url, heading_font, body_font, points_name
+                SELECT theme, primary_color, accent_color, logo_url, heading_font, body_font, points_name, points_display, earn_percent
                 FROM tenant_branding WHERE tenant_id = ?""")
                 .param(id.value())
                 .query((rs, n) -> new Branding(
@@ -54,7 +55,8 @@ public class TenantConfigStore {
                         rs.getString("logo_url"),
                         rs.getString("heading_font"),
                         rs.getString("body_font"),
-                        rs.getString("points_name")))
+                        rs.getString("points_name"),
+                        new PointsDisplay(PointsDisplay.Mode.valueOf(rs.getString("points_display")), rs.getBigDecimal("earn_percent"))))
                 .optional();
     }
 
@@ -62,18 +64,21 @@ public class TenantConfigStore {
         int updated = jdbc.sql("""
                 UPDATE tenant_branding
                 SET theme = ?, primary_color = ?, accent_color = ?, logo_url = ?, heading_font = ?, body_font = ?,
-                    points_name = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+                    points_name = ?, points_display = ?, earn_percent = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = ?""")
                 .params(b.theme().name(), b.primaryColor().hex(), b.accentColor().hex(), b.logoUrl(),
-                        b.headingFont(), b.bodyFont(), b.pointsName(), id.value())
+                        b.headingFont(), b.bodyFont(), b.pointsName(), b.pointsDisplay().mode().name(),
+                        b.pointsDisplay().earnPercent(), id.value())
                 .update();
         if (updated == 0) {
             jdbc.sql("""
                     INSERT INTO tenant_branding
-                        (tenant_id, theme, primary_color, accent_color, logo_url, heading_font, body_font, points_name)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
+                        (tenant_id, theme, primary_color, accent_color, logo_url, heading_font, body_font, points_name,
+                         points_display, earn_percent)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                     .params(id.value(), b.theme().name(), b.primaryColor().hex(), b.accentColor().hex(), b.logoUrl(),
-                            b.headingFont(), b.bodyFont(), b.pointsName())
+                            b.headingFont(), b.bodyFont(), b.pointsName(), b.pointsDisplay().mode().name(),
+                            b.pointsDisplay().earnPercent())
                     .update();
         }
     }

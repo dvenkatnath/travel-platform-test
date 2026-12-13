@@ -64,7 +64,8 @@ test("the tenant always comes from the session, never from the request", async (
   await app.inject({ url: "/api/branding?tenant=aurora", headers: { cookie } });
   await app.inject({
     method: "PUT", url: "/api/branding", headers: writeHeaders(cookie),
-    payload: { tenant: "aurora", theme: "CLASSIC", primaryColor: "#0F6B53", accentColor: "#7FD1B0", pointsName: "Meridian Miles" },
+    payload: { tenant: "aurora", theme: "CLASSIC", primaryColor: "#0F6B53", accentColor: "#7FD1B0", pointsName: "Meridian Miles",
+      pointsDisplay: { mode: "EARN", earnPercent: "3", extra: "x" } },
   });
   await app.inject({ method: "PUT", url: "/api/srp/policy", headers: writeHeaders(cookie), payload: { strategy: "BALANCED" } });
   await app.inject({ method: "PUT", url: "/api/suppliers/kestrel", headers: writeHeaders(cookie), payload: { enabled: false } });
@@ -72,6 +73,7 @@ test("the tenant always comes from the session, never from the request", async (
   for (const c of calls) assert.match(c.url, /\/tenants\/meridian[/]/, c.url);
   const branding = calls.find((c) => c.method === "PUT" && c.url.endsWith("/branding"))!;
   assert.equal((branding.body as Record<string, unknown>).tenant, undefined, "unknown fields are not forwarded");
+  assert.deepEqual((branding.body as Record<string, unknown>).pointsDisplay, { mode: "EARN", earnPercent: "3" });
 });
 
 test("writes need the matching role, and refusals are audited", async () => {

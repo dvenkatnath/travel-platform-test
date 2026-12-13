@@ -9,7 +9,7 @@ class BrandingTest {
 
     private Branding branding(String primary, String headingFont) {
         return new Branding(Theme.CLASSIC, new BrandColor(primary), new BrandColor("#F59E0B"),
-                "/assets/demo/aurora/logo.svg", headingFont, null, "Aurora Stars");
+                "/assets/demo/aurora/logo.svg", headingFont, null, "Aurora Stars", null);
     }
 
     @Test
@@ -32,7 +32,15 @@ class BrandingTest {
         assertThatThrownBy(() -> new BrandColor("blue")).hasMessageContaining("#1A2B3C");
         assertThatThrownBy(() -> branding("#1D4ED8", "Comic Sans")).hasMessageContaining("not available");
         assertThatThrownBy(() -> new Branding(Theme.CLASSIC, new BrandColor("#1D4ED8"), new BrandColor("#F59E0B"),
-                "http://evil.example/logo.png", null, null, "Stars")).hasMessageContaining("Logo");
+                "http://evil.example/logo.png", null, null, "Stars", null)).hasMessageContaining("Logo");
         assertThat(new BrandColor("#1d4ed8").hex()).isEqualTo("#1D4ED8");
+    }
+
+    @Test
+    void pointsShowAsMoneyOffUnlessTheBankChoosesEarn() {
+        assertThat(branding("#1D4ED8", null).pointsDisplay()).isEqualTo(PointsDisplay.DEFAULT);
+        assertThat(new PointsDisplay(PointsDisplay.Mode.EARN, new java.math.BigDecimal("3.5")).earnPercent()).isEqualByComparingTo("3.5");
+        assertThatThrownBy(() -> new PointsDisplay(PointsDisplay.Mode.EARN, java.math.BigDecimal.ZERO)).hasMessageContaining("Earn rate");
+        assertThatThrownBy(() -> new PointsDisplay(PointsDisplay.Mode.EARN, new java.math.BigDecimal("25"))).hasMessageContaining("20%");
     }
 }

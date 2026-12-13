@@ -160,6 +160,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   interface BrandingBody {
     theme?: string; primaryColor?: string; accentColor?: string; logoUrl?: string | null;
     headingFont?: string | null; bodyFont?: string | null; pointsName?: string;
+    pointsDisplay?: { mode?: string; earnPercent?: string | number };
   }
 
   app.put<{ Body: BrandingBody }>("/api/branding", async (req, reply) => {
@@ -169,8 +170,10 @@ export function buildApp(deps: Deps): FastifyInstance {
     const body = {
       theme: b.theme, primaryColor: b.primaryColor, accentColor: b.accentColor, logoUrl: b.logoUrl || null,
       headingFont: b.headingFont || null, bodyFont: b.bodyFont || null, pointsName: b.pointsName,
+      // The tenant config service checks the mode and the earn rate (0 to 20%).
+      ...(b.pointsDisplay ? { pointsDisplay: { mode: b.pointsDisplay.mode, earnPercent: b.pointsDisplay.earnPercent } } : {}),
     };
-    const detail = `theme ${b.theme}, primary ${b.primaryColor}, accent ${b.accentColor}, fonts ${body.headingFont ?? "theme default"} / ${body.bodyFont ?? "theme default"}, points "${b.pointsName}"`;
+    const detail = `theme ${b.theme}, primary ${b.primaryColor}, accent ${b.accentColor}, fonts ${body.headingFont ?? "theme default"} / ${body.bodyFont ?? "theme default"}, points "${b.pointsName}"${b.pointsDisplay ? `, fares show ${b.pointsDisplay.mode === "EARN" ? `points earned at ${b.pointsDisplay.earnPercent}%` : "money off"}` : ""}`;
     return write(reply, s, "branding.update", detail, await call(tenantConfig(s, "/branding"), { method: "PUT", body }),
       "Branding could not be saved right now.");
   });

@@ -167,3 +167,11 @@ h3 { margin: 8px 0; font-size: 14px; font-weight: 700; }
   .main { padding: 16px; }
   .preview { position: static; }
 }
+
+/* How fares show points */
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.choice { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.choice.on { background: var(--brand-soft); border: 2px solid var(--brand); padding: 13px; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.field.narrow { max-width: 360px; margin-bottom: 8px; }

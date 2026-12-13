@@ -2,6 +2,7 @@ import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { Config } from "./config.ts";
 import { HandoffError, issueHandoff, verifyHandoff } from "./handoff.ts";
+import { HotelQueryError, searchHotels, type HotelQuery } from "./hotels.ts";
 import { PERSONAS } from "./personas.ts";
 import { SESSION_COOKIE, SESSION_SECONDS, type Session, decodeSession, encodeSession, sessionFrom } from "./session.ts";
 
@@ -163,12 +164,15 @@ export function buildApp(deps: Deps): FastifyInstance {
   app.post<{ Body: Record<string, unknown> }>("/api/bookings", async (req, reply) => {
     const s = requireSession(req, reply);
     if (!s) return reply;
-    const { offerRef, search, expectedPrice, pointsToUse, payment, travellers, contact } = req.body ?? {};
+    const { offerRef, search, expectedPrice, pointsToUse, payment, travellers, contact,
+      returnOfferRef, returnSearch, returnExpectedPrice } = req.body ?? {};
     const res = await deps.fetch(`${config.bookingUrl}/api/v1/bookings`, {
       method: "POST", headers: tenantHeaders(s),
       body: JSON.stringify({
         customer: { ref: s.sub, ...customerContext(s) },
         offerRef, search, expectedPrice, pointsToUse: pointsToUse ?? 0, payment, travellers, contact,
+        // Round trips only; the booking service checks the return flies back the same way.
+        ...(returnOfferRef ? { returnOfferRef, returnSearch, returnExpectedPrice } : {}),
       }),
     });
     const body = await res.json().catch(() => ({ detail: "Booking is unavailable right now." }));
@@ -194,6 +198,19 @@ export function buildApp(deps: Deps): FastifyInstance {
       .catch(() => null);
     if (!res?.ok) return reply.code(502).send({ detail: "Trips are unavailable right now." });
     return res.json();
+  });
+
+  // --- Hotels (demo stand-in until a hotel supplier is connected) -----------------------
+
+  app.post<{ Body: HotelQuery }>("/api/hotels/search", async (req, reply) => {
+    const s = requireSession(req, reply);
+    if (!s) return reply;
+    try {
+      return { hotels: searchHotels(req.body ?? ({} as HotelQuery)), note: "Demo hotels. Hotel booking arrives with the first hotel supplier." };
+    } catch (e) {
+      if (e instanceof HotelQueryError) return reply.code(400).send({ detail: e.message });
+      throw e;
+    }
   });
 
   app.get("/healthz", async () => ({ status: "UP" }));

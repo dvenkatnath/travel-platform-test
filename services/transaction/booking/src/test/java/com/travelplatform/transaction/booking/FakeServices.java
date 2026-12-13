@@ -54,6 +54,11 @@ public class FakeServices {
     /** Sell price per offerRef, as the SRP would quote it. Tests set it. */
     public static final Map<String, BigDecimal> QUOTES = new ConcurrentHashMap<>();
 
+    /** Supplier reference per ticketing idempotency key, to check what was cancelled. */
+    public static final Map<String, String> TICKETS = new ConcurrentHashMap<>();
+    /** Offer ids the airline refuses to ticket on a return leg. Tests set it. */
+    public static final java.util.Set<String> REFUSE_RETURN = ConcurrentHashMap.newKeySet();
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public static MockLms lms(String tenant) {
@@ -72,7 +77,11 @@ public class FakeServices {
 
     /** The first offer the mock supplier sells for a search, as an offerRef the fake SRP understands. */
     public static String offerRef(LocalDate date, BigDecimal sell) {
-        FareOffer offer = SUPPLIER.searchFlights(FlightSearchRequest.oneWay("DEL", "BOM", date, PassengerMix.adults(1)), call("t")).getFirst();
+        return offerRef("DEL", "BOM", date, sell);
+    }
+
+    public static String offerRef(String origin, String destination, LocalDate date, BigDecimal sell) {
+        FareOffer offer = SUPPLIER.searchFlights(FlightSearchRequest.oneWay(origin, destination, date, PassengerMix.adults(1)), call("t")).getFirst();
         String ref = offer.supplierId().value() + "|" + offer.offerId();
         QUOTES.put(ref, sell);
         return ref;
@@ -103,6 +112,9 @@ public class FakeServices {
             @Override
             public Clients.TicketOutcome book(String tenant, String supplierId, String offerId, String searchJson,
                                               String travellersJson, String contactJson, String key) {
+                if (key.endsWith(":ticket-return") && REFUSE_RETURN.contains(offerId)) {
+                    return new Clients.TicketOutcome(false, null, null, "No seats left on the return flight");
+                }
                 List<Traveller> travellers = new ArrayList<>();
                 for (JsonNode t : JSON.readTree(travellersJson)) {
                     travellers.add(new Traveller(PaxType.valueOf(t.path("type").asString()), t.path("title").asString(""),
@@ -111,6 +123,9 @@ public class FakeServices {
                 JsonNode c = JSON.readTree(contactJson);
                 SupplierBooking b = SUPPLIER.book(new BookingRequest(offerId, search(JSON.readTree(searchJson)), travellers,
                         new Contact(c.path("email").asString(), c.path("phone").asString()), key), call(tenant));
+                if (b.isConfirmed()) {
+                    TICKETS.put(key, b.supplierRef());
+                }
                 return b.isConfirmed()
                         ? new Clients.TicketOutcome(true, b.pnr(), b.supplierRef(), null)
                         : new Clients.TicketOutcome(false, null, null, b.reason());

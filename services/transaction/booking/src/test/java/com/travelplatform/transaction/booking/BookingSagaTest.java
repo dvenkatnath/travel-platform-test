@@ -151,6 +151,61 @@ class BookingSagaTest {
         create("nobank", body("aur-1001", ref, "5500", 0, "UPI", "asha@okaurora", "Rao")).andExpect(status().is4xxClientError());
     }
 
+    private static final LocalDate BACK = DATE.plusDays(4);
+
+    /** A round trip: the outbound body plus the return flight, BOM to DEL on {@link #BACK}. */
+    private String roundTrip(String customer, String offerRef, String price, String returnRef, String returnPrice, long points) {
+        String outbound = body(customer, offerRef, price, points, "CARD", MockPaymentGateway.APPROVED_CARD, "Rao");
+        return outbound.substring(0, outbound.lastIndexOf('}')) + """
+                ,"returnOfferRef":"%s",
+                 "returnSearch":{"origin":"BOM","destination":"DEL","departureDate":"%s","adults":1},
+                 "returnExpectedPrice":%s}""".formatted(returnRef, BACK, returnPrice);
+    }
+
+    @Test
+    void aRoundTripTicketsBothLegsAndChargesOnce() throws Exception {
+        String out = FakeServices.offerRef(DATE, new BigDecimal("5000"));
+        String back = FakeServices.offerRef("BOM", "DEL", BACK, new BigDecimal("4500"));
+        long before = FakeServices.lms("saffron").availablePoints("saf-3001");
+
+        String booking = book("saffron", "saf-3001", roundTrip("saf-3001", out, "5000", back, "4500", 1500));
+
+        assertThat((String) JsonPath.read(booking, "$.status")).isEqualTo("CONFIRMED");
+        assertThat((String) JsonPath.read(booking, "$.price.amount")).isEqualTo("9500.00");
+        assertThat((String) JsonPath.read(booking, "$.outboundPrice.amount")).isEqualTo("5000.00");
+        assertThat((String) JsonPath.read(booking, "$.returnLeg.price.amount")).isEqualTo("4500.00");
+        assertThat((String) JsonPath.read(booking, "$.returnLeg.pnr")).matches("[A-Z2-9]{6}");
+        assertThat((String) JsonPath.read(booking, "$.returnLeg.search.departureDate")).isEqualTo(BACK.toString());
+        // Saffron: 1 rupee per point, so 1,500 points take 1,500 off the 9,500 total.
+        assertThat((String) JsonPath.read(booking, "$.cardAmount.amount")).isEqualTo("8000.00");
+        assertThat(lastPaymentStatus("saffron")).isEqualTo(Authorization.Status.CAPTURED);
+        assertThat(FakeServices.lms("saffron").availablePoints("saf-3001")).isEqualTo(before - 1500);
+    }
+
+    @Test
+    void aRefusedReturnFlightCancelsTheOutboundTicketToo() throws Exception {
+        String out = FakeServices.offerRef(DATE, new BigDecimal("5100"));
+        String back = FakeServices.offerRef("BOM", "DEL", BACK, new BigDecimal("4600"));
+        FakeServices.REFUSE_RETURN.add(back.split("\\|", 2)[1]);
+        long before = FakeServices.lms("meridian").availablePoints("mer-2001");
+
+        String booking = book("meridian", "mer-2001", roundTrip("mer-2001", out, "5100", back, "4600", 1000));
+        String id = JsonPath.read(booking, "$.id");
+
+        assertThat((String) JsonPath.read(booking, "$.failure.code")).isEqualTo("AIRLINE_REJECTED");
+        assertThat(FakeServices.SUPPLIER.isCancelled(FakeServices.TICKETS.get(id + ":ticket"))).isTrue();
+        assertThat(lastPaymentStatus("meridian")).isEqualTo(Authorization.Status.VOIDED);
+        assertThat(FakeServices.lms("meridian").availablePoints("mer-2001")).isEqualTo(before);
+    }
+
+    @Test
+    void refusesAReturnFlightThatDoesNotFlyBack() throws Exception {
+        String out = FakeServices.offerRef(DATE, new BigDecimal("5000"));
+        String json = roundTrip("aur-1001", out, "5000", out, "5000", 0).replace("\"origin\":\"BOM\",\"destination\":\"DEL\"",
+                "\"origin\":\"BOM\",\"destination\":\"GOI\"");
+        create("aurora", json).andExpect(status().isBadRequest());
+    }
+
     private static Authorization.Status lastPaymentStatus(String tenant) {
         return FakeServices.LAST_PAYMENT.get(tenant).status();
     }

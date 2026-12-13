@@ -47,6 +47,11 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .w-search .eyebrow { color: inherit; opacity: .75; }
 .route { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: end; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.row2.three .travellers { grid-column: 1 / -1; }
+.trip-type { display: inline-flex; gap: 4px; padding: 3px; margin-bottom: 12px; border-radius: var(--chip-radius); border: 1px solid var(--search-line); }
+.trip-type .seg { padding: 5px 14px; border-radius: var(--chip-radius); font-size: 13px; font-weight: 600; cursor: pointer; opacity: .75; }
+.trip-type .seg.on { background: var(--search-btn-bg); color: var(--search-btn-fg); opacity: 1; }
+.trip-type input { position: absolute; opacity: 0; pointer-events: none; }
 .field { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px dashed var(--search-line); padding-bottom: 8px; min-width: 0; }
 .field select, .field input { background: transparent; border: 0; padding: 2px 0; font-size: 16px; font-weight: 600; color: inherit; width: 100%; }
 .field option { color: #10151C; }
@@ -95,6 +100,15 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .b-cheapest, .b-promo { background: var(--good-bg); color: var(--good); }
 .b-fastest { background: var(--warn-bg); color: var(--warn); }
 .promo { color: var(--good); font-size: 12px; }
+.points-line { display: block; color: var(--hl); font-size: 12px; font-weight: 600; }
+.leg-steps { display: flex; gap: 8px; margin: 2px 0 8px; }
+.leg { flex: 1; margin: 0; padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--line); font-size: 12px; opacity: .6; }
+.leg span { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 4px; border-radius: 50%;
+  background: var(--line); font-size: 11px; font-weight: 700; }
+.leg.on { opacity: 1; border-color: var(--hl); font-weight: 600; }
+.leg.on span { background: var(--hl); color: var(--page-bg); }
+.leg.done { opacity: 1; }
+.leg.done span { background: var(--good); color: #fff; }
 .warn { color: var(--warn); }
 .top-pick { border: 1.5px solid var(--hl); border-radius: var(--radius); padding: 12px; margin-top: 4px; }
 .top-pick .eyebrow { color: var(--hl); font-weight: 700; margin-bottom: 8px; }
@@ -184,4 +198,14 @@ input[type="range"] { width: 100%; accent-color: var(--hl); margin: 10px 0 6px; 
 .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
 .trip-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; }
 .trip-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.pnr.pnr-two { font-size: 24px; letter-spacing: .08em; }
 .pnr-chip { font-family: var(--head-font); letter-spacing: .08em; padding: 4px 10px; border-radius: var(--chip-radius); background: var(--soft); color: var(--ink); }
+
+/* Round trips, hotel nudge and hotels */
+.summary .sum-row.earn { color: var(--hl); font-weight: 600; }
+.nudge { border: 1px dashed var(--hl); }
+.nudge .btn { margin-top: 10px; }
+.hotel-form .btn { margin-top: 12px; width: 100%; }
+.hotel { display: flex; gap: 12px; justify-content: space-between; }
+.hotel .section-title { margin: 0 0 2px; }
+.small-btn { margin-top: 6px; padding: 6px 14px; font-size: 13px; }

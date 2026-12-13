@@ -7,6 +7,7 @@ import com.travelplatform.tenancy.TenantContext;
 import com.travelplatform.transaction.booking.BookingService;
 import com.travelplatform.transaction.booking.store.Booking;
 import com.travelplatform.transaction.booking.store.NewBooking;
+import com.travelplatform.transaction.booking.store.ReturnLeg;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -61,7 +62,13 @@ class BookingController {
     record CreateRequest(@NotNull @Valid CustomerBody customer, @NotBlank String offerRef, @NotNull @Valid SearchBody search,
                          @NotNull @Positive BigDecimal expectedPrice, @PositiveOrZero long pointsToUse,
                          @NotNull @Valid PaymentBody payment, @NotEmpty List<@Valid TravellerBody> travellers,
-                         @NotNull @Valid ContactBody contact) {}
+                         @NotNull @Valid ContactBody contact,
+                         String returnOfferRef, @Valid SearchBody returnSearch, @Positive BigDecimal returnExpectedPrice) {
+
+        boolean roundTrip() {
+            return returnOfferRef != null && !returnOfferRef.isBlank();
+        }
+    }
 
     private final BookingService bookings;
     private final JsonMapper json;
@@ -84,13 +91,29 @@ class BookingController {
         if (!Set.of("CARD", "UPI").contains(request.payment().type())) {
             throw new IllegalArgumentException("payment type must be CARD or UPI");
         }
+        ReturnLeg returnLeg = null;
+        if (request.roundTrip()) {
+            SearchBody out = request.search();
+            SearchBody back = request.returnSearch();
+            if (back == null || request.returnExpectedPrice() == null) {
+                throw new IllegalArgumentException("A return flight needs its search and price");
+            }
+            if (!back.origin().equals(out.destination()) || !back.destination().equals(out.origin())) {
+                throw new IllegalArgumentException("The return flight must fly back the same way");
+            }
+            if (back.departureDate().isBefore(out.departureDate()) || back.total() != out.total()) {
+                throw new IllegalArgumentException("The return flight must be on or after the outbound date, for the same travellers");
+            }
+            returnLeg = ReturnLeg.requested(request.returnOfferRef(), json.writeValueAsString(back), request.returnExpectedPrice());
+        }
+        ReturnLeg leg = returnLeg;
         String tenant = TenantContext.require().value();
         CustomerBody customer = request.customer();
         Booking booking = bookings.start(tenant, id -> new NewBooking(id, customer.ref(), customer.segment(),
                 customer.eligibleFareTypes() == null ? List.of() : List.copyOf(customer.eligibleFareTypes()),
                 request.offerRef(), json.writeValueAsString(request.search()), request.expectedPrice(), request.pointsToUse(),
                 request.payment().type(), request.payment().token(), json.writeValueAsString(request.travellers()),
-                json.writeValueAsString(request.contact())));
+                json.writeValueAsString(request.contact()), leg));
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(BookingViews.BookingView.of(booking, json));
     }
 

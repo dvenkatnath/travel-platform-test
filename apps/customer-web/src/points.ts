@@ -1,4 +1,5 @@
-import type { Points } from "./api";
+import type { Points, PointsDisplay } from "./api";
+import { inr, number } from "./format";
 
 /** Points maths, matching the loyalty service: value rounds down so points never over-pay. */
 export const pointsValue = (points: number, rupeesPerPoint: number) => Math.floor(points * rupeesPerPoint + 1e-9);
@@ -20,3 +21,29 @@ export function pointsRange(points: Points, price: number): PointsRange {
 
 export const cardAmount = (price: number, points: number, rupeesPerPoint: number) =>
   Math.max(0, price - pointsValue(points, rupeesPerPoint));
+
+/**
+ * Points earned on a booking, using the bank's own value of a point: the earn rate gives back a
+ * share of the money paid, in rupees, and that is turned into points at the bank's rate.
+ * e.g. ₹6,000 at 3% = ₹180 back; at ₹0.40 a point that is 450 points.
+ */
+export const earnPoints = (amountPaid: number, earnPercent: number, rupeesPerPoint: number) =>
+  rupeesPerPoint > 0 ? Math.floor((amountPaid * earnPercent) / 100 / rupeesPerPoint + 1e-9) : 0;
+
+/** The most a customer's points can take off a fare: their balance's value, capped at the fare. */
+export function maxOff(points: Points, price: number): number {
+  const range = pointsRange(points, price);
+  return range.usable ? pointsValue(range.max, Number(points.programme.rupeesPerPoint)) : 0;
+}
+
+/** The line a fare shows about points, in the style the bank chose; null when there is nothing to say. */
+export function pointsLine(display: PointsDisplay | undefined, points: Points | null, price: number, pointsName: string): string | null {
+  if (!points) return null;
+  const rate = Number(points.programme.rupeesPerPoint);
+  if (display?.mode === "EARN") {
+    const earned = earnPoints(price, Number(display.earnPercent), rate);
+    return earned > 0 ? `Earn ${number(earned)} ${pointsName}` : null;
+  }
+  const off = maxOff(points, price);
+  return off > 0 ? `Up to ${inr(off)} off with ${pointsName}` : null;
+}
