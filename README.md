@@ -2,7 +2,7 @@
 
 White-label travel booking embedded inside Indian banking apps (B2B2C). A bank's customers search and book flights (and later hotels and more) from within the bank's own app, paying with cards, UPI or loyalty points, under the bank's branding.
 
-> **Status:** Milestone M5 (booking with points plus pay). See the build milestone plan for what comes next.
+> **Status:** Milestone M6 (bank consoles). See the build milestone plan for what comes next.
 
 ## What makes it different
 
@@ -57,6 +57,8 @@ make down      # stop the stack (make reset also deletes its data)
 | Booking saga (price check, points, payment, ticket, undo) | `services/transaction/booking` ([ADR 0008](docs/adr/0008-booking-saga.md)) |
 | Payments over each bank's gateway (mock gateway for demos) | `services/transaction/payments`, `libs/java/payments-kit`, `connectors/payments/mock-psp` |
 | Loyalty over each bank's LMS (mock LMS for demos) | `services/engagement/loyalty`, `libs/java/loyalty-kit`, `connectors/loyalty/mock-lms` |
+| Console BFF (bank staff sign-in, roles, audit trail) | `bff/console-bff` ([ADR 0009](docs/adr/0009-bank-console.md)) |
+| Bank console (branding with live preview, home layout, search rules with simulation, suppliers) | `apps/console-web` ([ADR 0009](docs/adr/0009-bank-console.md)) |
 | Per-bank schema migrations | `libs/java/tenancy` (`TenantMigrations`) |
 | Local stack | `infra/local/` |
 

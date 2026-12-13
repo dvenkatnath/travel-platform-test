@@ -1,0 +1,206 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+import { contrastWithWhite, previewExperience } from "../brand";
+import { Preview } from "../components/Preview";
+import { BrandingPage } from "../pages/BrandingPage";
+import { LayoutPage } from "../pages/LayoutPage";
+import { RulesPage } from "../pages/RulesPage";
+import { SuppliersPage } from "../pages/SuppliersPage";
+import { experience, layouts, me, mockFetch, policy, simulation, suppliers } from "./fixtures";
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ""; });
+
+const noop = () => {};
+
+describe("sign-in and shell", () => {
+  it("shows the demo banks' staff when nobody is signed in", async () => {
+    mockFetch({
+      "GET /api/me": () => ({ status: 401, body: { detail: "Please sign in" } }),
+      "GET /auth/mock/staff": () => ({ body: [{ id: "aurora", displayName: "Aurora Bank", staff: [{ id: "priya", name: "Priya Menon", title: "Admin" }] }] }),
+    });
+    render(<App />);
+    const link = await screen.findByRole("link", { name: /Priya Menon/ });
+    expect(link.getAttribute("href")).toBe("/auth/mock/login?bank=aurora&staff=priya");
+  });
+
+  it("shows the signed-in bank and the console pages", async () => {
+    window.location.hash = "#suppliers";
+    mockFetch({ "GET /api/me": () => ({ body: me() }), "GET /api/suppliers": () => ({ body: suppliers() }) });
+    render(<App />);
+    expect((await screen.findByTestId("tenant")).textContent).toBe("Tenant: Aurora Bank");
+    expect(screen.getByRole("link", { name: "Suppliers" }).getAttribute("aria-current")).toBe("page");
+    expect(await screen.findByText("Mock flights A")).toBeTruthy();
+  });
+});
+
+describe("theme and branding", () => {
+  it("blocks a primary colour too light for white text", async () => {
+    mockFetch({ "GET /api/experience": () => ({ body: experience() }) });
+    render(<BrandingPage me={me()} onSignedOut={noop} />);
+    const hex = await screen.findByLabelText("Primary colour hex");
+    fireEvent.change(hex, { target: { value: "#FFE066" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/hard to read/);
+    expect((screen.getByRole("button", { name: "Publish to app" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("publishes theme, colours, fonts and points name, then the theme's starting layout if asked", async () => {
+    const seen = mockFetch({
+      "GET /api/experience": () => ({ body: experience() }),
+      "PUT /api/branding": (b) => ({ body: b }),
+      "PUT /api/theme": () => ({ body: experience() }),
+    });
+    render(<BrandingPage me={me()} onSignedOut={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Vivid/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Forest green" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Body font" })).getByRole("button", { name: "Poppins" }));
+    fireEvent.change(screen.getByLabelText("Points programme name"), { target: { value: "Aurora Stars" } });
+    fireEvent.click(screen.getByLabelText(/starting home layout/));
+    fireEvent.click(screen.getByRole("button", { name: "Publish to app" }));
+    await screen.findByText(/^Published/);
+    const put = seen.find((s) => s.method === "PUT" && s.url === "/api/branding")!;
+    expect(put.headers["x-tp-console"]).toBe("1");
+    expect(put.body).toEqual({
+      theme: "VIVID", primaryColor: "#0F6B53", accentColor: "#D4B57A", logoUrl: "/assets/demo/aurora/logo.svg",
+      headingFont: null, bodyFont: "Poppins", pointsName: "Aurora Stars",
+    });
+    expect(seen.find((s) => s.url === "/api/theme")?.body).toEqual({ theme: "VIVID", applyPresetLayout: true });
+  });
+
+  it("is read-only without the branding role", async () => {
+    mockFetch({ "GET /api/experience": () => ({ body: experience() }) });
+    render(<BrandingPage me={me(["rules"])} onSignedOut={noop} />);
+    expect(await screen.findByRole("note")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /^Vivid/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("home layout", () => {
+  it("hides, reorders and publishes widgets; search cannot be hidden", async () => {
+    const seen = mockFetch({
+      "GET /api/experience": () => ({ body: experience() }),
+      "GET /api/layouts": () => ({ body: layouts() }),
+      "POST /api/layouts": (b) => ({ status: 201, body: { ...experience().layout, version: 3, widgets: (b as { widgets: string[] }).widgets } }),
+    });
+    render(<LayoutPage me={me()} onSignedOut={noop} />);
+    expect(((await screen.findByRole("button", { name: "Show Search box" })) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Show Trust strip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move Points balance up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish to app" }));
+    await screen.findByText(/^Published/);
+    expect(seen.find((s) => s.method === "POST")?.body).toEqual({ widgets: ["GREET", "BALANCE", "SEARCH", "OFFER"], activate: true, note: "Published from console" });
+  });
+
+  it("rolls back to an earlier version", async () => {
+    const seen = mockFetch({
+      "GET /api/experience": () => ({ body: experience() }),
+      "GET /api/layouts": () => ({ body: layouts() }),
+      "POST /api/layouts/1/activate": () => ({ body: layouts()[0] }),
+    });
+    render(<LayoutPage me={me()} onSignedOut={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make live" }));
+    await screen.findByText("Version 1 is live again.");
+    expect(seen.some((s) => s.method === "POST" && s.url === "/api/layouts/1/activate")).toBe(true);
+  });
+});
+
+describe("search rules", () => {
+  it("adds a markup rule, simulates the draft and publishes it", async () => {
+    const seen = mockFetch({
+      "GET /api/srp/policy": () => ({ body: policy() }),
+      "POST /api/srp/simulate": () => ({ body: simulation() }),
+      "PUT /api/srp/policy": (b) => ({ body: b }),
+    });
+    render(<RulesPage me={me()} onSignedOut={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Best margin/ }));
+    const form = screen.getByRole("form", { name: "Add markup rule" });
+    fireEvent.change(within(form).getByLabelText("Rule name"), { target: { value: "Goa weekends" } });
+    fireEvent.change(within(form).getByLabelText("To"), { target: { value: "goi" } });
+    fireEvent.change(within(form).getByLabelText("Markup %"), { target: { value: "4" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add rule" }));
+    expect(screen.getByText("any to GOI")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
+    const result = await screen.findByLabelText("Simulation result");
+    expect(within(result).getByText("+₹450")).toBeTruthy();
+    expect(within(result).getByText("Yes")).toBeTruthy();
+    const sim = seen.find((s) => s.url === "/api/srp/simulate")!.body as { policy: { strategy: string }; search: { origin: string } };
+    expect(sim.policy.strategy).toBe("MARGIN_FIRST");
+    expect(sim.search.origin).toBe("DEL");
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish rules" }));
+    await screen.findByText(/^Rules published/);
+    const put = seen.find((s) => s.method === "PUT")!.body as { strategy: string; markupRules: Array<{ name: string; percent: number; match: { destination: string } }> };
+    expect(put.strategy).toBe("MARGIN_FIRST");
+    expect(put.markupRules[1]).toMatchObject({ name: "Goa weekends", percent: 4, match: { destination: "GOI" } });
+  });
+
+  it("shows rules read-only and hides margins without the rules role", async () => {
+    mockFetch({ "GET /api/srp/policy": () => ({ body: policy() }) });
+    render(<RulesPage me={me(["branding"])} onSignedOut={noop} />);
+    expect(await screen.findByText("Metro routes")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run simulation" })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Add markup rule" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Publish rules" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows the service's message when it refuses the rules", async () => {
+    mockFetch({
+      "GET /api/srp/policy": () => ({ body: policy() }),
+      "PUT /api/srp/policy": () => ({ status: 400, body: { detail: "Markup 'Goa' cannot be negative" } }),
+    });
+    render(<RulesPage me={me()} onSignedOut={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Lowest fare first/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish rules" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/cannot be negative/);
+  });
+});
+
+describe("suppliers", () => {
+  it("switches a supplier off for this bank", async () => {
+    const seen = mockFetch({
+      "GET /api/suppliers": () => ({ body: suppliers() }),
+      "PUT /api/suppliers/mock-a": (b) => ({ body: { ...suppliers()[0], ...(b as object) } }),
+    });
+    render(<SuppliersPage me={me()} onSignedOut={noop} />);
+    expect(await screen.findByText("Paused after errors")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mock flights A for this bank" }));
+    await screen.findByText(/existing bookings stay serviceable/);
+    expect(seen.find((s) => s.method === "PUT")?.body).toEqual({ enabled: false });
+    expect(screen.getByRole("alert").textContent).toMatch(/no flights/);
+  });
+
+  it("cannot switch suppliers without the suppliers role", async () => {
+    mockFetch({ "GET /api/suppliers": () => ({ body: suppliers() }) });
+    render(<SuppliersPage me={me(["branding"])} onSignedOut={noop} />);
+    const btn = await screen.findByRole("button", { name: "Mock flights A for this bank" });
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("brand helpers and preview", () => {
+  it("computes contrast like the platform does", () => {
+    expect(contrastWithWhite("#1E3A8A")).toBeGreaterThan(4.5);
+    expect(contrastWithWhite("#FFE066")).toBeLessThan(4.5);
+    expect(contrastWithWhite("nope")).toBe(0);
+  });
+
+  it("applies theme default fonts unless the bank chose its own", () => {
+    const e = experience();
+    const p = previewExperience(e, { ...e.branding, theme: "VIVID", headingFont: null, bodyFont: "Mukta" }, ["SEARCH"]);
+    expect(p.branding.effectiveFonts).toEqual({ heading: "Bricolage Grotesque", body: "Mukta" });
+    expect(p.layout.widgets).toEqual(["SEARCH"]);
+  });
+
+  it("posts the draft to the customer app only after it says it is ready, and only to its origin", async () => {
+    render(<Preview experience={experience()} appUrl="http://localhost:5173" />);
+    const frame = screen.getByTitle("Customer app preview") as HTMLIFrameElement;
+    expect(frame.src).toBe("http://localhost:5173/?preview=1");
+    const post = vi.fn();
+    Object.defineProperty(frame, "contentWindow", { value: { postMessage: post } });
+    act(() => { window.dispatchEvent(new MessageEvent("message", { data: { type: "tp:preview-ready" }, origin: "https://evil.example" })); });
+    expect(post).not.toHaveBeenCalled();
+    act(() => { window.dispatchEvent(new MessageEvent("message", { data: { type: "tp:preview-ready" }, origin: "http://localhost:5173" })); });
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ type: "tp:preview", experience: experience() }, "http://localhost:5173"));
+  });
+});

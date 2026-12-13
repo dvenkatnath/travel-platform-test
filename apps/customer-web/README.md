@@ -17,3 +17,7 @@ To run the full demo locally start, in order: the stack (`make up`), `tenant-con
 | `src/screens/` | Demo sign-in gate, Home, Results (date strip, sorts with values, explained top pick), fare sheet, Review (prefilled from the bank), Pay (points slider plus card or UPI), Processing, Done |
 | `src/points.ts` | Points maths matching the loyalty service (value rounds down, never over-pays) |
 | `public/assets/demo/` | Placeholder logos for the fictional demo banks |
+
+## Console live preview
+
+Opened with `?preview=1`, the app shows the home screen for a sample customer and renders whatever draft the bank console posts to it (`src/preview/`). It accepts messages only from the origins in `VITE_CONSOLE_ORIGINS` (default `http://localhost:5174`) and only well-formed drafts. In production the app is served with `Content-Security-Policy: frame-ancestors` limited to the console's origin.

@@ -12,3 +12,4 @@ One file per decision, numbered, never edited after acceptance (supersede with a
 | [0006](0006-srp-decision-engine.md) | SRP decision engine: one pure pipeline per bank policy | Accepted |
 | [0007](0007-customer-app-and-bff.md) | Customer app: themed tokens, server-driven widgets, thin BFF owning the session | Accepted |
 | [0008](0008-booking-saga.md) | Booking saga on Temporal, with personal data kept in the bank database | Accepted |
+| [0009](0009-bank-console.md) | Bank console: staff scoped to one bank, roles, audit, live preview through the real customer app | Accepted |
