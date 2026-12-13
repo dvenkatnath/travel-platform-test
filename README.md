@@ -2,7 +2,7 @@
 
 White-label travel booking embedded inside Indian banking apps (B2B2C). A bank's customers search and book flights (and later hotels and more) from within the bank's own app, paying with cards, UPI or loyalty points, under the bank's branding.
 
-> **Status:** Milestone M3 (search and SRP intelligence). See the build milestone plan for what comes next.
+> **Status:** Milestone M4 (customer app and BFF). See the build milestone plan for what comes next.
 
 ## What makes it different
 
@@ -52,6 +52,8 @@ make down      # stop the stack (make reset also deletes its data)
 | Mock suppliers (TripJack next) | `connectors/suppliers/` |
 | Supplier gateway (parallel search, on/off per bank) | `services/supply/supplier-gateway` |
 | SRP decision engine (what each bank's results page shows) | `services/discovery/srp-decision` ([ADR 0006](docs/adr/0006-srp-decision-engine.md)) |
+| Customer BFF (bank SSO hand-off, session, API for the app) | `bff/customer-bff` ([ADR 0007](docs/adr/0007-customer-app-and-bff.md)) |
+| Customer web app (three themes, widget home, results, fares) | `apps/customer-web` ([ADR 0007](docs/adr/0007-customer-app-and-bff.md)) |
 | Local stack | `infra/local/` |
 
 Demo banks are fictional: **Aurora Bank**, **Meridian Bank**, **Saffron Finance**. Never use real bank brands in demos.

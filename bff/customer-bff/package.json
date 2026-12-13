@@ -1,0 +1,20 @@
+{
+  "name": "@tp/customer-bff",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend for the customer web app: bank SSO hand-off, session, and a thin, tenant-safe facade over platform services.",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "fastify": "^5.12.9"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}

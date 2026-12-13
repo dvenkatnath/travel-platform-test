@@ -10,3 +10,4 @@ One file per decision, numbered, never edited after acceptance (supersede with a
 | [0004](0004-tenant-experience-config.md) | Server-driven bank experience: theme, branding, versioned widget layouts | Accepted |
 | [0005](0005-supplier-connector-framework.md) | Supplier connectors as certified plug-ins behind one gateway | Accepted |
 | [0006](0006-srp-decision-engine.md) | SRP decision engine: one pure pipeline per bank policy | Accepted |
+| [0007](0007-customer-app-and-bff.md) | Customer app: themed tokens, server-driven widgets, thin BFF owning the session | Accepted |
