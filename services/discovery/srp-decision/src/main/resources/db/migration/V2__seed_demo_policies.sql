@@ -7,7 +7,7 @@ INSERT INTO srp_policy (tenant_id, policy_json) VALUES ('aurora', '{
     {"name": "Metro routes", "match": {"origin": "DEL", "destination": "BOM"}, "percent": 2.5, "fixedInr": 99}
   ],
   "promotions": [
-    {"id": "aurora-card-300", "label": "₹300 off with your Aurora card", "fixedOffInr": 300, "fundedBy": "BANK"}
+    {"id": "aurora-card-300", "label": "₹300 off with Aurora card", "fixedOffInr": 300, "fundedBy": "BANK"}
   ],
   "guardrails": {"minMarginInr": 100, "maxMarkupPercent": 8, "maxTopPickPremiumPercent": 10}
 }');
@@ -18,7 +18,9 @@ INSERT INTO srp_policy (tenant_id, policy_json) VALUES ('meridian', '{
   "markupRules": [
     {"name": "Private banking: no markup", "match": {"segment": "PRIVATE"}, "percent": 0, "fixedInr": 0}
   ],
-  "promotions": [],
+  "promotions": [
+    {"id": "meridian-card-750", "label": "₹750 off with Meridian card", "fixedOffInr": 750, "fundedBy": "BANK"}
+  ],
   "guardrails": {"minMarginInr": 0, "maxMarkupPercent": 5, "maxTopPickPremiumPercent": 5}
 }');
 

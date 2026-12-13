@@ -17,4 +17,4 @@ curl -s -X POST localhost:8083/api/v1/flights/results -H 'X-Tenant-Id: aurora' -
 | `GET` / `PUT /api/v1/tenants/{id}/srp/policy` | Read or replace a bank's policy |
 | `POST /api/v1/tenants/{id}/srp/simulate` | Compare a draft policy with the live one on the same search |
 
-Demo policies: Aurora is Balanced with a bank-funded ₹300 card offer, Meridian is Customer first with no markup for private-banking customers, Saffron is Margin first with a platform-funded festive sale.
+Demo policies: Aurora is Balanced with a bank-funded ₹300 card offer, Meridian is Customer first with a bank-funded ₹750 card offer and no markup for private-banking customers, Saffron is Margin first with a platform-funded festive sale.

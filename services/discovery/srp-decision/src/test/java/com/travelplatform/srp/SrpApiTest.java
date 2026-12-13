@@ -79,7 +79,7 @@ class SrpApiTest {
     @Test
     void auroraCardOfferShowsAStrikePrice() throws Exception {
         results("aurora", ",\"sort\":\"CHEAPEST\"")
-                .andExpect(jsonPath("$.journeys[0].fares[0].promotion").value("₹300 off with your Aurora card"))
+                .andExpect(jsonPath("$.journeys[0].fares[0].promotion").value("₹300 off with Aurora card"))
                 .andExpect(jsonPath("$.journeys[0].fares[0].strikePrice.amount").isString());
     }
 

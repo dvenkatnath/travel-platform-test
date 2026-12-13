@@ -14,11 +14,11 @@ import static com.travelplatform.tenantconfig.domain.WidgetType.TRUST;
  */
 public enum Theme {
     /** Light cards under a solid brand header. */
-    CLASSIC("Figtree", "Figtree", Layout.of(GREET, TABS, SEARCH, BALANCE, OFFER, TRIPS, TRUST)),
+    CLASSIC("Figtree", "Figtree", Layout.of(TABS, SEARCH, BALANCE, OFFER, TRIPS)),
     /** Dark, serif headings, list rows. */
-    PREMIUM("Instrument Serif", "DM Sans", Layout.of(GREET, BALANCE, SEARCH, TRIPS, OFFER, TRUST)),
+    PREMIUM("Instrument Serif", "DM Sans", Layout.of(GREET, SEARCH, BALANCE, TRUST, OFFER)),
     /** White, rounded pills, bold tiles. */
-    VIVID("Bricolage Grotesque", "Plus Jakarta Sans", Layout.of(GREET, SEARCH, OFFER, BALANCE, TABS, TRIPS, TRUST));
+    VIVID("Bricolage Grotesque", "Plus Jakarta Sans", Layout.of(GREET, TABS, SEARCH, OFFER, TRIPS));
 
     private final String defaultHeadingFont;
     private final String defaultBodyFont;

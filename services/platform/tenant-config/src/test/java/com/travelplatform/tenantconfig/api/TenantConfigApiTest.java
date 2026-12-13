@@ -41,16 +41,17 @@ class TenantConfigApiTest {
         mvc.perform(get("/api/v1/tenants/meridian/experience"))
                 .andExpect(status().isOk())
                 .andExpect(header().exists("ETag"))
-                .andExpect(jsonPath("$.branding.theme").value("PREMIUM"))
+                .andExpect(jsonPath("$.branding.theme").value("CLASSIC"))
+                .andExpect(jsonPath("$.branding.primaryColor").value("#0F6B53"))
                 .andExpect(jsonPath("$.branding.pointsName").value("Meridian Miles"))
-                .andExpect(jsonPath("$.branding.effectiveFonts.heading").value("Instrument Serif"))
-                .andExpect(jsonPath("$.layout.version").value(1))
-                .andExpect(jsonPath("$.layout.widgets", contains("GREET", "BALANCE", "SEARCH", "TRIPS", "OFFER", "TRUST")));
+                .andExpect(jsonPath("$.branding.effectiveFonts.heading").value("Figtree"))
+                .andExpect(jsonPath("$.layout.version").value(2))
+                .andExpect(jsonPath("$.layout.widgets", contains("TABS", "SEARCH", "BALANCE", "OFFER", "TRIPS")));
     }
 
     @Test
     void eachBankLooksDifferent() throws Exception {
-        mvc.perform(get("/api/v1/tenants/aurora/experience")).andExpect(jsonPath("$.branding.theme").value("CLASSIC"));
+        mvc.perform(get("/api/v1/tenants/aurora/experience")).andExpect(jsonPath("$.branding.theme").value("PREMIUM"));
         mvc.perform(get("/api/v1/tenants/saffron/experience")).andExpect(jsonPath("$.branding.theme").value("VIVID"));
     }
 
@@ -61,12 +62,12 @@ class TenantConfigApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.branding.theme").value("VIVID"))
                 .andExpect(jsonPath("$.branding.effectiveFonts.body").value("Plus Jakarta Sans"))
-                .andExpect(jsonPath("$.layout.version").value(2))
+                .andExpect(jsonPath("$.layout.version").value(3))
                 .andExpect(jsonPath("$.layout.note").value("Vivid preset"));
 
-        mvc.perform(post("/api/v1/tenants/aurora/layouts/1/activate")).andExpect(status().isOk());
-        mvc.perform(get("/api/v1/tenants/aurora/experience")).andExpect(jsonPath("$.layout.version").value(1));
-        mvc.perform(get("/api/v1/tenants/aurora/layouts")).andExpect(jsonPath("$", hasSize(2)));
+        mvc.perform(post("/api/v1/tenants/aurora/layouts/2/activate")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/tenants/aurora/experience")).andExpect(jsonPath("$.layout.version").value(2));
+        mvc.perform(get("/api/v1/tenants/aurora/layouts")).andExpect(jsonPath("$", hasSize(3)));
     }
 
     @Test
@@ -74,7 +75,7 @@ class TenantConfigApiTest {
         mvc.perform(post("/api/v1/tenants/saffron/layouts").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"widgets\":[\"SEARCH\",\"BALANCE\",\"TRUST\"],\"note\":\"Festive sale\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.version").value(3))
                 .andExpect(jsonPath("$.active").value(true));
         mvc.perform(get("/api/v1/tenants/saffron/experience"))
                 .andExpect(jsonPath("$.layout.widgets", contains("SEARCH", "BALANCE", "TRUST")));
