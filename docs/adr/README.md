@@ -8,3 +8,4 @@ One file per decision, numbered, never edited after acceptance (supersede with a
 | [0002](0002-tenant-database-routing.md) | Route every request to the bank's own database, fail closed | Accepted |
 | [0003](0003-canonical-travel-model.md) | One canonical travel model that all suppliers map into | Accepted |
 | [0004](0004-tenant-experience-config.md) | Server-driven bank experience: theme, branding, versioned widget layouts | Accepted |
+| [0005](0005-supplier-connector-framework.md) | Supplier connectors as certified plug-ins behind one gateway | Accepted |

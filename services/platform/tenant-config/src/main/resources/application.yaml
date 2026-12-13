@@ -6,6 +6,12 @@ spring:
     url: ${CONTROL_PLANE_DB_URL:jdbc:postgresql://localhost:5432/control_plane}
     username: ${CONTROL_PLANE_DB_USER:travel}
     password: ${CONTROL_PLANE_DB_PASSWORD:local-only}
+    hikari:
+      schema: tenant_config
+  flyway:
+    # Each service owns its own schema in the shared control-plane database.
+    default-schema: tenant_config
+    create-schemas: true
   mvc:
     problemdetails:
       enabled: true

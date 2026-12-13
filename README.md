@@ -2,7 +2,7 @@
 
 White-label travel booking embedded inside Indian banking apps (B2B2C). A bank's customers search and book flights (and later hotels and more) from within the bank's own app, paying with cards, UPI or loyalty points, under the bank's branding.
 
-> **Status:** Milestone M1 (tenant platform). See the build milestone plan for what comes next.
+> **Status:** Milestone M2 (supplier connector framework). See the build milestone plan for what comes next.
 
 ## What makes it different
 
@@ -48,6 +48,9 @@ make down      # stop the stack (make reset also deletes its data)
 | Canonical travel model | `libs/java/travel-model`, `libs/ts/travel-model` ([ADR 0003](docs/adr/0003-canonical-travel-model.md)) |
 | Build conventions | `build-logic/`, `gradle/libs.versions.toml` ([ADR 0001](docs/adr/0001-monorepo-build-tooling.md)) |
 | Tenant config service (themes, branding, layouts) | `services/platform/tenant-config` ([ADR 0004](docs/adr/0004-tenant-experience-config.md)) |
+| Supplier connector contract and certification suite | `libs/java/connector-kit`, `libs/java/connector-certification` ([ADR 0005](docs/adr/0005-supplier-connector-framework.md)) |
+| Mock suppliers (TripJack next) | `connectors/suppliers/` |
+| Supplier gateway (parallel search, on/off per bank) | `services/supply/supplier-gateway` |
 | Local stack | `infra/local/` |
 
 Demo banks are fictional: **Aurora Bank**, **Meridian Bank**, **Saffron Finance**. Never use real bank brands in demos.
