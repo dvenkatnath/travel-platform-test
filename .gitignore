@@ -41,3 +41,6 @@ secrets/
 *.tfvars
 !*.tfvars.example
 crash.log
+
+# Kotlin DSL caches
+.kotlin/
