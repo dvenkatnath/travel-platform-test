@@ -10,6 +10,10 @@ interface Props {
   onBack: () => void;
   onPick: (j: Journey) => void;
   onSessionExpired: () => void;
+  /** The bank's points line for a price ("Up to ₹2,000 off with Aurora Points"), if any. */
+  pointsLine?: (price: number) => string | null;
+  /** Round trips: which flight this list is for, and the flight out once chosen. */
+  leg?: { step: "out" | "back"; chosenOut?: string | undefined } | undefined;
   load?: typeof api.results;
 }
 
@@ -22,7 +26,7 @@ const SORTS: Array<{ id: SortOrder; label: string }> = [
   { id: "EARLIEST", label: "Earliest" },
 ];
 
-export function Results({ experience, search, onSearchChange, onBack, onPick, onSessionExpired, load = api.results }: Props) {
+export function Results({ experience, search, onSearchChange, onBack, onPick, onSessionExpired, pointsLine, leg, load = api.results }: Props) {
   const [sort, setSort] = useState<SortOrder>("RECOMMENDED");
   const [state, setState] = useState<State>({ kind: "loading" });
 
@@ -52,6 +56,14 @@ export function Results({ experience, search, onSearchChange, onBack, onPick, on
     <>
       <Header experience={experience} onBack={onBack} title={`${CITY[search.origin] ?? search.origin} to ${CITY[search.destination] ?? search.destination}`} />
       <main className="results">
+        {leg && (
+          <div className="leg-steps" aria-label="Round trip">
+            <p className={leg.step === "out" ? "leg on" : "leg done"}>
+              <span>1</span> {leg.step === "out" ? "Choose your flight out" : leg.chosenOut}
+            </p>
+            <p className={leg.step === "back" ? "leg on" : "leg"}><span>2</span> Choose your flight back</p>
+          </div>
+        )}
         <p className="muted sub">{dayLabel(search.departureDate)} · {travellers}</p>
         <div className="date-strip" role="group" aria-label="Change date">
           {[-2, -1, 0, 1, 2].map((d) => {
@@ -89,14 +101,16 @@ export function Results({ experience, search, onSearchChange, onBack, onPick, on
           <div className="card empty"><p>No flights on this date. Try a nearby day above.</p></div>
         )}
         {state.kind === "ready" && state.data.journeys.length > 0 && (
-          <JourneyList data={state.data} sort={sort} onPick={onPick} />
+          <JourneyList data={state.data} sort={sort} onPick={onPick} pointsLine={pointsLine} />
         )}
       </main>
     </>
   );
 }
 
-function JourneyList({ data, sort, onPick }: { data: ResultsData; sort: SortOrder; onPick: (j: Journey) => void }) {
+type PointsLine = ((price: number) => string | null) | undefined;
+
+function JourneyList({ data, sort, onPick, pointsLine }: { data: ResultsData; sort: SortOrder; onPick: (j: Journey) => void; pointsLine: PointsLine }) {
   const pick = sort === "RECOMMENDED" && data.topPick ? data.journeys.find((j) => j.journeyKey === data.topPick!.journeyKey) : undefined;
   const rest = pick ? data.journeys.filter((j) => j !== pick) : data.journeys;
   return (
@@ -104,7 +118,7 @@ function JourneyList({ data, sort, onPick }: { data: ResultsData; sort: SortOrde
       {pick && (
         <section className="top-pick" aria-label="Top pick">
           <p className="eyebrow">Top pick for you</p>
-          <JourneyCard journey={pick} onPick={onPick} />
+          <JourneyCard journey={pick} onPick={onPick} pointsLine={pointsLine} />
           <ul className="reasons">
             {data.topPick!.reasons.map((r) => <li key={r}>{r}</li>)}
           </ul>
@@ -112,7 +126,7 @@ function JourneyList({ data, sort, onPick }: { data: ResultsData; sort: SortOrde
       )}
       <p className="muted count">{data.count} flights</p>
       <ul className="journeys">
-        {rest.map((j) => <li key={j.journeyKey}><JourneyCard journey={j} onPick={onPick} /></li>)}
+        {rest.map((j) => <li key={j.journeyKey}><JourneyCard journey={j} onPick={onPick} pointsLine={pointsLine} /></li>)}
       </ul>
     </>
   );
@@ -120,12 +134,13 @@ function JourneyList({ data, sort, onPick }: { data: ResultsData; sort: SortOrde
 
 const BADGE_LABEL: Record<string, string> = { CHEAPEST: "Cheapest", FASTEST: "Fastest", PROMO: "Offer" };
 
-export function JourneyCard({ journey, onPick }: { journey: Journey; onPick: (j: Journey) => void }) {
+export function JourneyCard({ journey, onPick, pointsLine }: { journey: Journey; onPick: (j: Journey) => void; pointsLine?: PointsLine }) {
   const first = journey.segments[0]!;
   const last = journey.segments[journey.segments.length - 1]!;
   const cheapest = journey.fares.reduce((a, b) => (Number(a.price.amount) <= Number(b.price.amount) ? a : b));
   const special = journey.fares.find((f) => f.fareType !== "PUBLISHED");
   const airline = AIRLINE[first.carrierCode] ?? first.carrierCode;
+  const points = pointsLine?.(Number(journey.fromPrice.amount));
   return (
     <button className="journey card" onClick={() => onPick(journey)} aria-label={`${airline} ${time(first.departure)} to ${time(last.arrival)}, from ${inr(journey.fromPrice.amount)}`}>
       <div className="j-main">
@@ -144,6 +159,7 @@ export function JourneyCard({ journey, onPick }: { journey: Journey; onPick: (j:
           {special && <span className="badge b-fare">{FARE_TYPE_LABEL[special.fareType] ?? special.fareType}</span>}
         </div>
         {cheapest.promotion && <small className="promo">{cheapest.promotion}</small>}
+        {points && <small className="points-line">{points}</small>}
       </div>
     </button>
   );

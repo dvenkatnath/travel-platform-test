@@ -12,7 +12,14 @@ const toDraft = (e: Experience): Branding => ({
   theme: e.branding.theme, primaryColor: e.branding.primaryColor, accentColor: e.branding.accentColor,
   logoUrl: e.branding.logoUrl, headingFont: e.branding.headingFont ?? null, bodyFont: e.branding.bodyFont ?? null,
   pointsName: e.branding.pointsName,
+  pointsDisplay: e.branding.pointsDisplay ?? { mode: "OFF_FARE", earnPercent: "2" },
 });
+
+const SAMPLE_FARE = 6000;
+
+/** "₹180" back on a ₹6,000 fare at 3%: what the earn rate means in money. */
+const earnBack = (percent: string) => Math.floor((SAMPLE_FARE * Number(percent)) / 100);
+const validPercent = (p: string) => /^\d{1,2}(\.\d{1,2})?$/.test(p) && Number(p) > 0 && Number(p) <= 20;
 
 function ColourPicker({ label, value, swatches, onChange, disabled }: {
   label: string; value: string; swatches: Array<{ hex: string; label: string }>; onChange: (hex: string) => void; disabled: boolean;
@@ -159,16 +166,52 @@ export function BrandingPage({ me, onSignedOut }: PageProps) {
             </div>
           </Section>
 
+          <Section title="3. How fares show points">
+            <div className="choice-grid" role="radiogroup" aria-label="How fares show points">
+              <label className={draft.pointsDisplay.mode === "OFF_FARE" ? "choice on" : "choice"}>
+                <input type="radio" name="pointsDisplay" checked={draft.pointsDisplay.mode === "OFF_FARE"} disabled={!canEdit}
+                  onChange={() => set({ pointsDisplay: { ...draft.pointsDisplay, mode: "OFF_FARE" } })} />
+                <strong>Money off the fare</strong>
+                <span className="muted small">Each fare shows what the customer’s balance can take off it, e.g. “Up to ₹2,000 off with {draft.pointsName}”.</span>
+              </label>
+              <label className={draft.pointsDisplay.mode === "EARN" ? "choice on" : "choice"}>
+                <input type="radio" name="pointsDisplay" checked={draft.pointsDisplay.mode === "EARN"} disabled={!canEdit}
+                  onChange={() => set({ pointsDisplay: { ...draft.pointsDisplay, mode: "EARN" } })} />
+                <strong>Points earned</strong>
+                <span className="muted small">Each fare shows the points the booking earns, e.g. “Earn 450 {draft.pointsName}”.</span>
+              </label>
+            </div>
+            {draft.pointsDisplay.mode === "EARN" && (
+              <>
+                <label className="field narrow">Earn rate (% of the amount paid, given back as points)
+                  <input inputMode="decimal" value={draft.pointsDisplay.earnPercent} disabled={!canEdit} aria-label="Earn rate percent"
+                    onChange={(e) => set({ pointsDisplay: { ...draft.pointsDisplay, earnPercent: e.target.value.trim() } })} />
+                </label>
+                {validPercent(draft.pointsDisplay.earnPercent) ? (
+                  <p className="muted small">
+                    On a ₹{SAMPLE_FARE.toLocaleString("en-IN")} fare the customer earns ₹{earnBack(draft.pointsDisplay.earnPercent).toLocaleString("en-IN")} in {draft.pointsName}.
+                    The number of points uses the rupee value of a point set in your loyalty system, so it always matches what you credit.
+                  </p>
+                ) : (
+                  <p className="notice notice-error" role="alert">Enter an earn rate above 0% and up to 20%, with at most two decimals.</p>
+                )}
+              </>
+            )}
+            {draft.pointsDisplay.mode === "OFF_FARE" && (
+              <p className="muted small">Uses the customer’s live balance and the rupee value of a point from your loyalty system. Customers can still choose how many points to use at payment.</p>
+            )}
+          </Section>
+
           <section className="card card-row">
             <div>
-              <h2>3. Publish</h2>
+              <h2>4. Publish</h2>
               <span className="muted small">{dirty ? "You have unpublished changes." : "Everything here is live."}</span>
             </div>
             <div className="actions">
               <button type="button" className="btn btn-secondary" disabled={!dirty || busy} onClick={() => { setDraft(toDraft(base)); setUsePreset(false); setNotice(null); }}>
                 Discard changes
               </button>
-              <button type="button" className="btn btn-primary" disabled={!canEdit || !dirty || busy || tooLight || !draft.pointsName.trim()} onClick={publish}>
+              <button type="button" className="btn btn-primary" disabled={!canEdit || !dirty || busy || tooLight || !draft.pointsName.trim() || !validPercent(draft.pointsDisplay.earnPercent)} onClick={publish}>
                 {busy ? "Publishing…" : "Publish to app"}
               </button>
             </div>

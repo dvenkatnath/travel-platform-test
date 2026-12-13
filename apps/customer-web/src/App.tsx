@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, SessionExpired, type Booking, type Contact, type Customer, type Experience, type Fare, type Journey, type Points, type Quote, type Search, type Traveller } from "./api";
-import { addDays } from "./format";
+import { api, isRoundTrip, outboundSearch, returnSearch, SessionExpired, type Booking, type Contact, type Customer, type Experience, type Fare, type HotelSearch, type Journey, type Points, type Quote, type Search, type Traveller } from "./api";
+import { addDays, AIRLINE, inr, time } from "./format";
+import { pointsLine } from "./points";
 import { Done } from "./screens/Done";
 import { FareSheet } from "./screens/FareSheet";
 import { Gate } from "./screens/Gate";
 import { Home } from "./screens/Home";
+import { Hotels } from "./screens/Hotels";
 import { Pay } from "./screens/Pay";
 import { Processing } from "./screens/Processing";
 import { Results } from "./screens/Results";
@@ -20,11 +22,15 @@ type Boot =
 /** Where the customer is. Price, checkout and payment screens are fixed; only Home is composed from widgets. */
 type Screen =
   | { name: "home" }
-  | { name: "results" }
-  | { name: "review"; fare: Fare }
-  | { name: "pay"; quote: Quote; travellers: Traveller[]; contact: Contact }
+  | { name: "results"; leg: "out" | "back" }
+  | { name: "review"; fare: Fare; returnFare?: Fare }
+  | { name: "pay"; quote: Quote; returnQuote: Quote | null; travellers: Traveller[]; contact: Contact }
   | { name: "processing"; booking: Booking }
-  | { name: "done"; booking: Booking };
+  | { name: "done"; booking: Booking }
+  | { name: "hotels"; search: HotelSearch; booking: Booking };
+
+/** The flight out of a round trip, chosen before the flight back. */
+interface ChosenOut { fare: Fare; label: string }
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -37,6 +43,7 @@ export function App() {
   const [screen, setScreen] = useState<Screen>({ name: "home" });
   const [search, setSearch] = useState<Search>(defaultSearch);
   const [journey, setJourney] = useState<Journey | null>(null);
+  const [chosenOut, setChosenOut] = useState<ChosenOut | null>(null);
   const [points, setPoints] = useState<Points | null>(null);
   const [trips, setTrips] = useState<Booking[] | null>(null);
 
@@ -64,7 +71,31 @@ export function App() {
 
   const { customer, experience } = boot;
   const home = () => setScreen({ name: "home" });
-  const results = () => setScreen({ name: "results" });
+  const results = () => { setChosenOut(null); setScreen({ name: "results", leg: "out" }); };
+  const round = isRoundTrip(search);
+  const pointsName = experience.branding.pointsName;
+  const linePoints = (price: number) => pointsLine(experience.branding.pointsDisplay, points, price, pointsName);
+  const leg = screen.name === "results" ? screen.leg : "out";
+
+  /** Changing the date on the results page changes the date of the flight being chosen. */
+  const changeLegSearch = (s: Search) => {
+    if (leg === "back") return setSearch({ ...search, returnDate: s.departureDate });
+    const returnDate = search.returnDate && search.returnDate < s.departureDate ? s.departureDate : search.returnDate;
+    setSearch({ ...s, ...(round ? { returnDate } : {}) });
+  };
+
+  const fareChosen = (fare: Fare, j: Journey) => {
+    setJourney(null);
+    if (round && leg === "out") {
+      const first = j.segments[0]!;
+      setChosenOut({ fare, label: `Out: ${time(first.departure)} ${AIRLINE[first.carrierCode] ?? first.carrierCode} · ${inr(fare.price.amount)}` });
+      setScreen({ name: "results", leg: "back" });
+    } else if (round && chosenOut) {
+      setScreen({ name: "review", fare: chosenOut.fare, returnFare: fare });
+    } else {
+      setScreen({ name: "review", fare });
+    }
+  };
 
   return (
     <ThemeRoot experience={experience}>
@@ -73,26 +104,38 @@ export function App() {
           points={points} trips={trips} />
       )}
       {screen.name === "results" && (
-        <Results experience={experience} search={search} onSearchChange={setSearch} onBack={home}
-          onPick={setJourney} onSessionExpired={expire} />
+        <Results key={screen.leg} experience={experience} search={screen.leg === "back" ? returnSearch(search) : outboundSearch(search)}
+          onSearchChange={changeLegSearch} onPick={setJourney} onSessionExpired={expire} pointsLine={linePoints}
+          onBack={screen.leg === "back" ? () => setScreen({ name: "results", leg: "out" }) : home}
+          leg={round ? { step: screen.leg, chosenOut: chosenOut?.label } : undefined} />
       )}
       {screen.name === "review" && (
-        <Review experience={experience} customer={customer} search={search} offerRef={screen.fare.offerRef} onBack={results}
-          onSessionExpired={expire}
-          onContinue={(quote, travellers, contact) => setScreen({ name: "pay", quote, travellers, contact })} />
+        <Review experience={experience} customer={customer} search={search} offerRef={screen.fare.offerRef}
+          returnOfferRef={screen.returnFare?.offerRef} seenPrice={Number(screen.fare.price.amount)}
+          returnSeenPrice={screen.returnFare ? Number(screen.returnFare.price.amount) : undefined} onBack={results} onSessionExpired={expire} pointsLine={linePoints}
+          onContinue={(quote, returnQuote, travellers, contact) => setScreen({ name: "pay", quote, returnQuote, travellers, contact })} />
       )}
       {screen.name === "pay" && (
-        <Pay experience={experience} customer={customer} search={search} quote={screen.quote} travellers={screen.travellers}
+        <Pay experience={experience} customer={customer} search={search} quote={screen.quote} returnQuote={screen.returnQuote}
+          travellers={screen.travellers}
           contact={screen.contact} onBack={results} onStarted={settle} onSessionExpired={expire} />
       )}
       {screen.name === "processing" && (
         <Processing experience={experience} booking={screen.booking} onUpdate={settle} onSessionExpired={expire} />
       )}
-      {screen.name === "done" && <Done experience={experience} booking={screen.booking} onHome={home} onRetry={results} />}
+      {screen.name === "done" && (
+        <Done experience={experience} booking={screen.booking} onHome={home} onRetry={results} points={points}
+          onHotels={(stay) => setScreen({ name: "hotels", search: stay, booking: screen.booking })} />
+      )}
+      {screen.name === "hotels" && (
+        <Hotels experience={experience} initial={screen.search} onSessionExpired={expire} pointsLine={linePoints}
+          onBack={() => setScreen({ name: "done", booking: screen.booking })} />
+      )}
 
       {journey && (
-        <FareSheet journey={journey} onClose={() => setJourney(null)}
-          onContinue={(fare) => { setJourney(null); setScreen({ name: "review", fare }); }} />
+        <FareSheet journey={journey} onClose={() => setJourney(null)} pointsLine={linePoints}
+          continueLabel={round && leg === "out" ? "Continue to flight back" : "Continue"}
+          onContinue={(fare) => fareChosen(fare, journey)} />
       )}
     </ThemeRoot>
   );

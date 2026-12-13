@@ -33,14 +33,18 @@ public class BookingStore {
         jdbc.sql("""
                 INSERT INTO booking.bookings (id, customer_ref, customer_segment, eligible_fare_types, status, step, offer_ref,
                     search_json, expected_sell, points_requested, payment_method_type, payment_token, travellers_json,
-                    contact_json, created_at, updated_at)
+                    contact_json, return_offer_ref, return_search_json, return_expected_sell, created_at, updated_at)
                 VALUES (:id, :customer, :segment, :fareTypes, 'PENDING', 'RECEIVED', :offerRef, :search, :expected, :points,
-                    :methodType, :token, :travellers, :contact, :now, :now)""")
+                    :methodType, :token, :travellers, :contact, :returnOfferRef, :returnSearch, :returnExpected, :now, :now)""")
                 .param("id", b.id()).param("customer", b.customerRef()).param("segment", b.customerSegment())
                 .param("fareTypes", String.join(",", b.eligibleFareTypes())).param("offerRef", b.offerRef())
                 .param("search", b.searchJson()).param("expected", b.expectedSell()).param("points", b.pointsRequested())
                 .param("methodType", b.paymentMethodType()).param("token", b.paymentToken())
-                .param("travellers", b.travellersJson()).param("contact", b.contactJson()).param("now", now)
+                .param("travellers", b.travellersJson()).param("contact", b.contactJson())
+                .param("returnOfferRef", b.returnLeg() == null ? null : b.returnLeg().offerRef())
+                .param("returnSearch", b.returnLeg() == null ? null : b.returnLeg().searchJson())
+                .param("returnExpected", b.returnLeg() == null ? null : b.returnLeg().expectedSell())
+                .param("now", now)
                 .update();
     }
 
@@ -69,6 +73,19 @@ public class BookingStore {
                 .update();
     }
 
+    public void recordReturnQuote(String id, String supplierId, String offerId, String itineraryJson, String fareFamily,
+                                  String fareType, String promotion, BigDecimal sell, BigDecimal net, BigDecimal margin) {
+        jdbc.sql("""
+                UPDATE booking.bookings SET return_supplier_id = :supplier, return_offer_id = :offer,
+                    return_itinerary_json = :itinerary, return_fare_family = :family, return_fare_type = :fareType,
+                    return_promotion = :promo, return_sell = :sell, return_net = :net, return_margin = :margin,
+                    updated_at = :now WHERE id = :id""")
+                .param("supplier", supplierId).param("offer", offerId).param("itinerary", itineraryJson)
+                .param("family", fareFamily).param("fareType", fareType).param("promo", promotion).param("sell", sell)
+                .param("net", net).param("margin", margin).param("now", now()).param("id", id)
+                .update();
+    }
+
     public void recordPointsHold(String id, String holdId, long points, BigDecimal value) {
         jdbc.sql("""
                 UPDATE booking.bookings SET hold_id = :hold, points_used = :points, points_value = :value, step = 'POINTS_HELD',
@@ -91,8 +108,17 @@ public class BookingStore {
                 .update();
     }
 
-    public void recordTicket(String id, String pnr, String supplierRef) {
-        jdbc.sql("UPDATE booking.bookings SET pnr = :pnr, supplier_ref = :ref, step = 'TICKETED', updated_at = :now WHERE id = :id")
+    /** The outbound leg's ticket. A round trip is TICKETED once its return leg is too. */
+    public void recordTicket(String id, String pnr, String supplierRef, boolean lastLeg) {
+        jdbc.sql("UPDATE booking.bookings SET pnr = :pnr, supplier_ref = :ref, step = :step, updated_at = :now WHERE id = :id")
+                .param("pnr", pnr).param("ref", supplierRef).param("step", lastLeg ? "TICKETED" : "PAYMENT_AUTHORIZED")
+                .param("now", now()).param("id", id).update();
+    }
+
+    public void recordReturnTicket(String id, String pnr, String supplierRef) {
+        jdbc.sql("""
+                UPDATE booking.bookings SET return_pnr = :pnr, return_supplier_ref = :ref, step = 'TICKETED', updated_at = :now
+                WHERE id = :id""")
                 .param("pnr", pnr).param("ref", supplierRef).param("now", now()).param("id", id).update();
     }
 
@@ -146,7 +172,19 @@ public class BookingStore {
                 rs.getString("hold_id"), rs.getString("payment_id"), rs.getString("payment_label"),
                 rs.getString("pnr"), rs.getString("supplier_ref"),
                 failure == null ? null : FailureCode.valueOf(failure), rs.getString("failure_message"),
-                instant(rs, "created_at"), instant(rs, "updated_at"));
+                instant(rs, "created_at"), instant(rs, "updated_at"), returnLeg(rs));
+    }
+
+    private static ReturnLeg returnLeg(ResultSet rs) throws SQLException {
+        String offerRef = rs.getString("return_offer_ref");
+        if (offerRef == null) {
+            return null;
+        }
+        return new ReturnLeg(offerRef, rs.getString("return_search_json"), rs.getBigDecimal("return_expected_sell"),
+                rs.getString("return_supplier_id"), rs.getString("return_offer_id"), rs.getString("return_itinerary_json"),
+                rs.getString("return_fare_family"), rs.getString("return_fare_type"), rs.getString("return_promotion"),
+                rs.getBigDecimal("return_sell"), rs.getBigDecimal("return_net"), rs.getBigDecimal("return_margin"),
+                rs.getString("return_pnr"), rs.getString("return_supplier_ref"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

@@ -2,8 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Booking, Points, Quote, Search } from "../api";
 import { FareGone } from "../api";
-import { cardAmount, pointsRange, pointsValue } from "../points";
-import { Done } from "../screens/Done";
+import { cardAmount, earnPoints, pointsLine, pointsRange, pointsValue } from "../points";
+import { Done, hotelSearchFor } from "../screens/Done";
 import { Pay } from "../screens/Pay";
 import { Processing } from "../screens/Processing";
 import { blankTravellers, Review, travellerErrors } from "../screens/Review";
@@ -36,6 +36,20 @@ describe("points maths", () => {
   });
 });
 
+describe("points shown on fares", () => {
+  it("shows money off from the live balance, or points earned at the bank's value per point", () => {
+    // Aurora: 42,500 points at ₹0.50 = ₹21,250, so a ₹6,000 fare can be fully covered.
+    expect(pointsLine({ mode: "OFF_FARE", earnPercent: "2" }, points, 6000, "Aurora Points")).toBe("Up to ₹6,000 off with Aurora Points");
+    expect(pointsLine(undefined, { ...points, available: 4000 }, 6000, "Aurora Points")).toBe("Up to ₹2,000 off with Aurora Points");
+    expect(pointsLine(undefined, { ...points, available: 100 }, 6000, "Aurora Points")).toBeNull();
+    // 3% of ₹6,000 = ₹180 back; at ₹0.40 a point (Meridian) that is 450 points; at ₹0.50, 360; at ₹1, 180.
+    expect(earnPoints(6000, 3, 0.4)).toBe(450);
+    expect(pointsLine({ mode: "EARN", earnPercent: "3" }, points, 6000, "Aurora Points")).toBe("Earn 360 Aurora Points");
+    expect(earnPoints(6000, 3, 1)).toBe(180);
+    expect(pointsLine({ mode: "EARN", earnPercent: "3" }, null, 6000, "Aurora Points")).toBeNull();
+  });
+});
+
 describe("Review", () => {
   it("prefills the first traveller and contact from the bank, and adds the rest blank", () => {
     const list = blankTravellers(search, customer);
@@ -57,7 +71,29 @@ describe("Review", () => {
     expect(screen.getByRole("alert").textContent).toContain("Last name");
     fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Rao" } });
     fireEvent.click(screen.getByText("Continue to pay"));
-    expect(onContinue).toHaveBeenCalledWith(quote, [expect.objectContaining({ lastName: "Rao" })], expect.anything());
+    expect(onContinue).toHaveBeenCalledWith(quote, null, [expect.objectContaining({ lastName: "Rao" })], expect.anything());
+  });
+
+  it("checks both flights of a round trip and shows one total", async () => {
+    const back: Quote = { ...quote, offerRef: "back", price: { amount: "4500", currency: "INR" },
+      segments: [{ carrierCode: "M9", flightNumber: "202", origin: "BOM", destination: "DEL", departure: "2026-12-31T18:00+05:30", arrival: "2026-12-31T20:10+05:30" }] };
+    const loadQuote = vi.fn((ref: string, _s: Search) => Promise.resolve(ref === "back" ? back : quote));
+    const onContinue = vi.fn();
+    render(<Review experience={experience()} customer={customer} search={{ ...search, adults: 1, children: 0, returnDate: "2026-12-31" }}
+      offerRef="ref" returnOfferRef="back" onBack={() => {}} onSessionExpired={() => {}} onContinue={onContinue} loadQuote={loadQuote} />);
+    expect(await screen.findByRole("region", { name: "Flight back" })).toBeTruthy();
+    expect(loadQuote).toHaveBeenCalledWith("back", expect.objectContaining({ origin: "BOM", destination: "DEL", departureDate: "2026-12-31" }));
+    expect(loadQuote.mock.calls[0]![1]).not.toHaveProperty("returnDate");
+    expect(screen.getByText("₹10,500")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByText("Continue to pay"));
+    expect(onContinue).toHaveBeenCalledWith(quote, back, expect.anything(), expect.anything());
+  });
+
+  it("calls out a fare the airline re-priced, instead of changing it silently", async () => {
+    render(<Review experience={experience()} customer={customer} search={search} offerRef="ref" seenPrice={5880}
+      onBack={() => {}} onSessionExpired={() => {}} onContinue={() => {}} loadQuote={vi.fn().mockResolvedValue(quote)} />);
+    expect((await screen.findByRole("status")).textContent).toContain("₹5,880 is now ₹6,000");
   });
 
   it("explains when the fare has gone", async () => {
@@ -96,6 +132,28 @@ describe("Pay", () => {
     expect(screen.queryByRole("region", { name: "Pay the rest" })).toBeNull();
   });
 
+  it("pays for both flights of a round trip in one go", async () => {
+    const back: Quote = { ...quote, offerRef: "back", price: { amount: "4500", currency: "INR" } };
+    const book = vi.fn().mockResolvedValue(booking({}));
+    render(<Pay {...props} search={{ ...props.search, returnDate: "2026-12-31" }} returnQuote={back} onStarted={() => {}} book={book}
+      loadPoints={vi.fn().mockRejectedValue(new Error("down"))} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pay ₹10,500" }));
+    await waitFor(() => expect(book).toHaveBeenCalled());
+    const sent = book.mock.calls[0]![0];
+    expect(sent).toMatchObject({ offerRef: "ref", expectedPrice: 6000, returnOfferRef: "back", returnExpectedPrice: 4500,
+      returnSearch: { origin: "BOM", destination: "DEL", departureDate: "2026-12-31" } });
+    expect(sent.search).not.toHaveProperty("returnDate");
+  });
+
+  it("shows the points a bank that presents earning will credit", async () => {
+    const meridian = { ...experience(), branding: { ...experience().branding, pointsName: "Meridian Miles", pointsDisplay: { mode: "EARN" as const, earnPercent: "3" } } };
+    const miles: Points = { available: 18200, value: "7280", programme: { pointsName: "Meridian Miles", rupeesPerPoint: "0.40", minRedeem: 500 } };
+    render(<Pay {...props} experience={meridian} onStarted={() => {}} book={vi.fn()} loadPoints={vi.fn().mockResolvedValue(miles)} />);
+    // Earning banks start with no points used: the full ₹6,000 earns 3% = ₹180 = 450 miles.
+    expect(await screen.findByText("450 Meridian Miles")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pay ₹6,000" })).toBeTruthy();
+  });
+
   it("lets the customer pay in full when points are down", async () => {
     render(<Pay {...props} onStarted={() => {}} book={vi.fn()} loadPoints={vi.fn().mockRejectedValue(new Error("down"))} />);
     expect(await screen.findByText(/unavailable right now/)).toBeTruthy();
@@ -118,6 +176,26 @@ describe("Processing and result", () => {
     expect(screen.getByText("K7Q2ZP")).toBeTruthy();
     expect(screen.getByText("4,000 Aurora Points")).toBeTruthy();
     expect(screen.getByText("Paid by Visa ending 4242")).toBeTruthy();
+  });
+
+  it("shows both PNRs of a round trip and nudges a hotel for the nights in between", () => {
+    const onHotels = vi.fn();
+    const back = { pnr: "M9X4KD", search: { ...search, origin: "BOM", destination: "DEL", departureDate: "2026-12-31" }, fareFamily: "Saver",
+      fareType: "PUBLISHED", promotion: null, price: { amount: "4500.00", currency: "INR" },
+      segments: [{ carrierCode: "M9", flightNumber: "202", origin: "BOM", destination: "DEL", departure: "2026-12-31T18:00+05:30", arrival: "2026-12-31T20:10+05:30" }] };
+    const b = booking({ status: "CONFIRMED", step: "DONE", pnr: "K7Q2ZP", returnLeg: back, outboundPrice: { amount: "6000.00", currency: "INR" },
+      price: { amount: "10500.00", currency: "INR" } });
+    render(<Done experience={experience()} booking={b} onHome={() => {}} onRetry={() => {}} onHotels={onHotels} />);
+    expect(screen.getByText("K7Q2ZP · M9X4KD")).toBeTruthy();
+    expect(screen.getByText("Flight back")).toBeTruthy();
+    expect(screen.getByText("Need a hotel in Mumbai?")).toBeTruthy();
+    fireEvent.click(screen.getByText("Find hotels"));
+    expect(onHotels).toHaveBeenCalledWith({ city: "BOM", checkIn: "2026-12-27", checkOut: "2026-12-31", guests: 3 });
+  });
+
+  it("suggests two nights from landing for a one-way trip", () => {
+    const late = [{ ...quote.segments[0]!, departure: "2026-12-27T22:30+05:30", arrival: "2026-12-28T00:40+05:30" }];
+    expect(hotelSearchFor(booking({ status: "CONFIRMED", segments: late }))).toEqual({ city: "BOM", checkIn: "2026-12-28", checkOut: "2026-12-30", guests: 3 });
   });
 
   it("says plainly that nothing was charged when a booking fails", () => {

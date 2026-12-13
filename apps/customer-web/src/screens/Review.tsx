@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, FareGone, SessionExpired, type Contact, type Customer, type Experience, type Quote, type Search, type Traveller } from "../api";
+import { api, FareGone, outboundSearch, returnSearch, SessionExpired, type Contact, type Customer, type Experience, type Quote, type Search, type Traveller } from "../api";
 import { AIRLINE, CITY, dayLabel, duration, FARE_TYPE_LABEL, inr, time } from "../format";
 import { Header } from "./Header";
 
@@ -8,8 +8,15 @@ interface Props {
   customer: Customer;
   search: Search;
   offerRef: string;
+  /** Round trips: the chosen return fare (its search is {@link search} reversed, on the return date). */
+  returnOfferRef?: string | undefined;
   onBack: () => void;
-  onContinue: (quote: Quote, travellers: Traveller[], contact: Contact) => void;
+  onContinue: (quote: Quote, returnQuote: Quote | null, travellers: Traveller[], contact: Contact) => void;
+  /** What the results page showed, so a re-priced fare is called out rather than silently changed. */
+  seenPrice?: number | undefined;
+  returnSeenPrice?: number | undefined;
+  /** The bank's points line for the trip's total, if any. */
+  pointsLine?: (price: number) => string | null;
   onSessionExpired: () => void;
   loadQuote?: typeof api.quote;
 }
@@ -39,28 +46,36 @@ export function travellerErrors(t: Traveller): string[] {
 const contactValid = (c: Contact) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email) && /^\+?[0-9 ]{8,16}$/.test(c.phone);
 
 /** Price check and traveller details, prefilled from what the bank shared. */
-export function Review({ experience, customer, search, offerRef, onBack, onContinue, onSessionExpired, loadQuote = api.quote }: Props) {
-  const [quote, setQuote] = useState<Quote | null>(null);
+export function Review({ experience, customer, search, offerRef, returnOfferRef, onBack, onContinue, onSessionExpired, pointsLine,
+  seenPrice, returnSeenPrice, loadQuote = api.quote }: Props) {
+  const [quotes, setQuotes] = useState<{ out: Quote; back: Quote | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [travellers, setTravellers] = useState<Traveller[]>(() => blankTravellers(search, customer));
   const [contact, setContact] = useState<Contact>({ email: customer.profile.email ?? "", phone: customer.profile.phone ?? "" });
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
-    loadQuote(offerRef, search)
-      .then(setQuote)
+    // Both legs are re-priced together, so the customer sees one checked total.
+    Promise.all([
+      loadQuote(offerRef, outboundSearch(search)),
+      returnOfferRef ? loadQuote(returnOfferRef, returnSearch(search)) : Promise.resolve(null),
+    ])
+      .then(([out, back]) => setQuotes({ out, back }))
       .catch((e: unknown) => {
         if (e instanceof SessionExpired) onSessionExpired();
         else setError(e instanceof FareGone ? e.message : "Could not check the price. Please try again.");
       });
-  }, [offerRef, search, loadQuote, onSessionExpired]);
+  }, [offerRef, returnOfferRef, search, loadQuote, onSessionExpired]);
 
   const update = (i: number, patch: Partial<Traveller>) =>
     setTravellers((list) => list.map((t, j) => (j === i ? { ...t, ...patch } : t)));
 
   const valid = travellers.every((t) => travellerErrors(t).length === 0) && contactValid(contact);
-  const first = quote?.segments[0];
-  const last = quote?.segments[quote.segments.length - 1];
+  const quote = quotes?.out;
+  const total = quotes ? Number(quotes.out.price.amount) + (quotes.back ? Number(quotes.back.price.amount) : 0) : 0;
+  const points = quotes ? pointsLine?.(total) : null;
+  const seenTotal = seenPrice === undefined ? undefined : seenPrice + (quotes?.back ? returnSeenPrice ?? 0 : 0);
+  const repriced = quotes && seenTotal !== undefined && seenTotal !== total;
 
   return (
     <>
@@ -73,25 +88,15 @@ export function Review({ experience, customer, search, offerRef, onBack, onConti
           </div>
         )}
         {!quote && !error && <div className="skeleton" aria-busy="true" aria-label="Checking the latest price" />}
-        {quote && first && last && (
+        {quotes && quote && (
           <>
-            <section className="card trip" aria-label="Your flight">
-              <p className="eyebrow">{dayLabel(search.departureDate)}</p>
-              <p className="trip-route">
-                <strong>{time(first.departure)}</strong> {CITY[first.origin] ?? first.origin}
-                <span className="muted"> → </span>
-                <strong>{time(last.arrival)}</strong> {CITY[last.destination] ?? last.destination}
+            <TripCard quote={quotes.out} date={search.departureDate} label={quotes.back ? "Flight out" : "Your flight"} />
+            {quotes.back && <TripCard quote={quotes.back} date={search.returnDate!} label="Flight back" />}
+            {repriced && (
+              <p className="note" role="status">
+                The airline updated the price when we checked it: {inr(seenTotal!)} is now {inr(total)}. You’ll pay exactly what you see here.
               </p>
-              <p className="muted small">
-                {AIRLINE[first.carrierCode] ?? first.carrierCode} · {quote.segments.map((s) => `${s.carrierCode} ${s.flightNumber}`).join(", ")} ·{" "}
-                {quote.segments.length === 1 ? "Non-stop" : `${quote.segments.length - 1} stop`} ·{" "}
-                {duration(Math.round((Date.parse(last.arrival) - Date.parse(first.departure)) / 60000))}
-              </p>
-              <p className="small">
-                {quote.fareFamily}{quote.fareType !== "PUBLISHED" ? ` · ${FARE_TYPE_LABEL[quote.fareType] ?? quote.fareType}` : ""} ·{" "}
-                {quote.checkedBaggageKg > 0 ? `${quote.checkedBaggageKg} kg bag` : "Cabin bag only"} · {quote.refundable ? "Refundable" : "Non-refundable"}
-              </p>
-            </section>
+            )}
 
             {travellers.map((t, i) => (
               <section key={i} className="card" aria-label={`Traveller ${i + 1}`}>
@@ -140,15 +145,17 @@ export function Review({ experience, customer, search, offerRef, onBack, onConti
 
             <div className="pay-bar">
               <div>
-                {quote.strikePrice && <s className="muted small">{inr(quote.strikePrice.amount)}</s>}
-                <strong>{inr(quote.price.amount)}</strong>
-                {quote.promotion && <small className="promo">{quote.promotion}</small>}
+                {!quotes.back && quote.strikePrice && <s className="muted small">{inr(quote.strikePrice.amount)}</s>}
+                {quotes.back && <small className="muted">Round trip</small>}
+                <strong>{inr(total)}</strong>
+                {!quotes.back && quote.promotion && <small className="promo">{quote.promotion}</small>}
+                {points && <small className="points-line">{points}</small>}
               </div>
               <button
                 className="btn"
                 onClick={() => {
                   setTouched(true);
-                  if (valid) onContinue(quote, travellers.map((t) => ({ ...t, firstName: t.firstName.trim(), lastName: t.lastName.trim() })), contact);
+                  if (valid) onContinue(quotes.out, quotes.back, travellers.map((t) => ({ ...t, firstName: t.firstName.trim(), lastName: t.lastName.trim() })), contact);
                 }}
               >
                 Continue to pay
@@ -158,5 +165,32 @@ export function Review({ experience, customer, search, offerRef, onBack, onConti
         )}
       </main>
     </>
+  );
+}
+
+/** One flight of the trip: times, airline, stops and what the fare includes. */
+function TripCard({ quote, date, label }: { quote: Quote; date: string; label: string }) {
+  const first = quote.segments[0];
+  const last = quote.segments[quote.segments.length - 1];
+  if (!first || !last) return null;
+  return (
+    <section className="card trip" aria-label={label}>
+      <p className="eyebrow">{label} · {dayLabel(date)}</p>
+      <p className="trip-route">
+        <strong>{time(first.departure)}</strong> {CITY[first.origin] ?? first.origin}
+        <span className="muted"> → </span>
+        <strong>{time(last.arrival)}</strong> {CITY[last.destination] ?? last.destination}
+      </p>
+      <p className="muted small">
+        {AIRLINE[first.carrierCode] ?? first.carrierCode} · {quote.segments.map((s) => `${s.carrierCode} ${s.flightNumber}`).join(", ")} ·{" "}
+        {quote.segments.length === 1 ? "Non-stop" : `${quote.segments.length - 1} stop`} ·{" "}
+        {duration(Math.round((Date.parse(last.arrival) - Date.parse(first.departure)) / 60000))}
+      </p>
+      <p className="small">
+        {quote.fareFamily}{quote.fareType !== "PUBLISHED" ? ` · ${FARE_TYPE_LABEL[quote.fareType] ?? quote.fareType}` : ""} ·{" "}
+        {quote.checkedBaggageKg > 0 ? `${quote.checkedBaggageKg} kg bag` : "Cabin bag only"} · {quote.refundable ? "Refundable" : "Non-refundable"} ·{" "}
+        {inr(quote.price.amount)}
+      </p>
+    </section>
   );
 }

@@ -17,3 +17,13 @@ Needs `srp-decision` (:8083), `supplier-gateway` (:8082), `payments` (:8085) and
 | `GET /api/v1/customers/{ref}/bookings` | A customer's bookings, newest first |
 
 All calls need `X-Tenant-Id`. Demo triggers: card token `tok_visa_0002_declined` or UPI id `fail@upi` decline; traveller surname `Soldout` makes the airline reject.
+
+## Round trips
+
+A round trip is one booking with two legs, paid for in one payment. The request adds
+`returnOfferRef`, `returnSearch` (the outbound route reversed, on or after the outbound date, same
+travellers) and `returnExpectedPrice`. The saga prices both legs, holds points and authorises the
+payment against the total, then tickets the outbound flight and the return flight (idempotency keys
+`:ticket` and `:ticket-return`). If the return is refused, the undo cancels the outbound ticket too,
+so a customer never ends up with half a trip. The view's `price` is the whole trip;
+`outboundPrice` and `returnLeg.price` are the legs. Migration `V2__return_leg.sql`.

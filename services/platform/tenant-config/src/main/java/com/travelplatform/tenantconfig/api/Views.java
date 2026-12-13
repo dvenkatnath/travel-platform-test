@@ -21,13 +21,18 @@ final class Views {
     record FontsView(String heading, String body) {}
 
     record BrandingView(Theme theme, String primaryColor, String accentColor, String logoUrl,
-                        String headingFont, String bodyFont, FontsView effectiveFonts, String pointsName) {
+                        String headingFont, String bodyFont, FontsView effectiveFonts, String pointsName,
+                        PointsDisplayView pointsDisplay) {
         static BrandingView of(Branding b) {
             return new BrandingView(b.theme(), b.primaryColor().hex(), b.accentColor().hex(), b.logoUrl(),
                     b.headingFont(), b.bodyFont(), new FontsView(b.effectiveHeadingFont(), b.effectiveBodyFont()),
-                    b.pointsName());
+                    b.pointsName(), new PointsDisplayView(b.pointsDisplay().mode().name(),
+                            b.pointsDisplay().earnPercent().stripTrailingZeros().toPlainString()));
         }
     }
+
+    /** {@code earnPercent} is a decimal string, like the loyalty service's rupeesPerPoint. */
+    record PointsDisplayView(String mode, String earnPercent) {}
 
     record LayoutView(int version, List<WidgetType> widgets, boolean active, String note, Instant createdAt) {
         static LayoutView of(LayoutVersion v) {

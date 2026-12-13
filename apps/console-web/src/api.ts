@@ -28,7 +28,11 @@ export interface Branding {
   bodyFont: string | null;
   effectiveFonts?: { heading: string; body: string };
   pointsName: string;
+  pointsDisplay: PointsDisplay;
 }
+
+/** How customer fares present points. The rupee value of a point stays in the bank's loyalty system. */
+export interface PointsDisplay { mode: "OFF_FARE" | "EARN"; earnPercent: string }
 
 export interface LayoutVersion {
   version: number;

@@ -118,6 +118,47 @@ test("bookings are made for the session's customer, whatever the browser sends",
   const sent = JSON.parse(String(call.init!.body));
   assert.deepEqual(sent.customer, { ref: "mer-2002", segment: "PRIVATE", eligibleFareTypes: ["SENIOR_CITIZEN"] });
   assert.equal(sent.pointsToUse, 1000);
+  assert.equal("returnOfferRef" in sent, false);
+});
+
+test("a round trip passes the return flight to the booking service", async () => {
+  const { app, calls } = setup();
+  const cookie = cookieFrom(await signIn(app));
+  const returnSearch = { origin: "BOM", destination: "DEL", departureDate: "2027-01-19", adults: 1 };
+  await app.inject({
+    method: "POST", url: "/api/bookings", headers: { cookie },
+    payload: {
+      offerRef: "abc", search: { origin: "DEL", destination: "BOM", departureDate: "2027-01-15", adults: 1 },
+      expectedPrice: 5400, payment: { type: "UPI", token: "v@okmeridian" }, travellers: [], contact: {},
+      returnOfferRef: "xyz", returnSearch, returnExpectedPrice: 4800,
+    },
+  });
+  const sent = JSON.parse(String(calls.at(-1)!.init!.body));
+  assert.equal(sent.returnOfferRef, "xyz");
+  assert.deepEqual(sent.returnSearch, returnSearch);
+  assert.equal(sent.returnExpectedPrice, 4800);
+});
+
+test("hotel search returns demo stays priced for the nights and guests", async () => {
+  const { app } = setup();
+  const cookie = cookieFrom(await signIn(app));
+  const res = await app.inject({
+    method: "POST", url: "/api/hotels/search", headers: { cookie },
+    payload: { city: "BOM", checkIn: "2027-01-12", checkOut: "2027-01-15", guests: 3 },
+  });
+  assert.equal(res.statusCode, 200);
+  const { hotels } = res.json();
+  assert.equal(hotels.length, 4);
+  assert.equal(hotels[0].nights, 3);
+  // Three guests need two rooms: twice the one-room rate, times three nights.
+  assert.equal(Number(hotels[0].total.amount), Number(hotels[0].perNight.amount) * 3);
+  assert.equal(Number(hotels[0].perNight.amount), 9800 * 2);
+  const bad = await app.inject({
+    method: "POST", url: "/api/hotels/search", headers: { cookie },
+    payload: { city: "BOM", checkIn: "2027-01-15", checkOut: "2027-01-15", guests: 1 },
+  });
+  assert.equal(bad.statusCode, 400);
+  assert.equal((await app.inject({ method: "POST", url: "/api/hotels/search", payload: {} })).statusCode, 401);
 });
 
 test("a booking and trips are read as the session's customer only", async () => {

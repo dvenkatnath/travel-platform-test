@@ -62,9 +62,28 @@ describe("theme and branding", () => {
     expect(put.headers["x-tp-console"]).toBe("1");
     expect(put.body).toEqual({
       theme: "VIVID", primaryColor: "#0F6B53", accentColor: "#D4B57A", logoUrl: "/assets/demo/aurora/logo.svg",
-      headingFont: null, bodyFont: "Poppins", pointsName: "Aurora Stars",
+      headingFont: null, bodyFont: "Poppins", pointsName: "Aurora Stars", pointsDisplay: { mode: "OFF_FARE", earnPercent: "2" },
     });
     expect(seen.find((s) => s.url === "/api/theme")?.body).toEqual({ theme: "VIVID", applyPresetLayout: true });
+  });
+
+  it("switches fares to show points earned, with a checked earn rate", async () => {
+    const seen = mockFetch({
+      "GET /api/experience": () => ({ body: experience() }),
+      "PUT /api/branding": (b) => ({ body: b }),
+    });
+    render(<BrandingPage me={me()} onSignedOut={noop} />);
+    fireEvent.click(await screen.findByLabelText(/^Points earned/));
+    const rate = screen.getByLabelText("Earn rate percent");
+    fireEvent.change(rate, { target: { value: "25" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/up to 20%/);
+    expect((screen.getByRole("button", { name: "Publish to app" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(rate, { target: { value: "3" } });
+    expect(screen.getByText(/customer earns ₹180 in Aurora Points/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Publish to app" }));
+    await screen.findByText(/^Published/);
+    const put = seen.find((s) => s.method === "PUT" && s.url === "/api/branding")!;
+    expect((put.body as { pointsDisplay: unknown }).pointsDisplay).toEqual({ mode: "EARN", earnPercent: "3" });
   });
 
   it("is read-only without the branding role", async () => {

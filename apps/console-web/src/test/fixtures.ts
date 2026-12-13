@@ -10,6 +10,7 @@ export const experience = (): Experience => ({
   branding: {
     theme: "PREMIUM", primaryColor: "#1E3A8A", accentColor: "#D4B57A", logoUrl: "/assets/demo/aurora/logo.svg",
     headingFont: null, bodyFont: null, effectiveFonts: { heading: "Instrument Serif", body: "DM Sans" }, pointsName: "Aurora Points",
+    pointsDisplay: { mode: "OFF_FARE", earnPercent: "2" },
   },
   layout: { version: 2, widgets: ["GREET", "SEARCH", "BALANCE", "TRUST", "OFFER"], active: true, note: null, createdAt: "2026-12-13T08:00:00Z" },
 });

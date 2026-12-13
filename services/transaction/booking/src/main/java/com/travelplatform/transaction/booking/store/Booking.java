@@ -41,7 +41,32 @@ public record Booking(
         FailureCode failureCode,
         String failureMessage,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        ReturnLeg returnLeg) {
+
+    public boolean roundTrip() {
+        return returnLeg != null;
+    }
+
+    /** What the customer pays for the whole trip, once priced: both legs of a round trip. */
+    public BigDecimal totalSell() {
+        if (sell == null) {
+            return null;
+        }
+        if (!roundTrip()) {
+            return sell;
+        }
+        return returnLeg.sell() == null ? null : sell.add(returnLeg.sell());
+    }
+
+    public BigDecimal totalExpectedSell() {
+        return roundTrip() ? expectedSell.add(returnLeg.expectedSell()) : expectedSell;
+    }
+
+    /** Fully ticketed: every leg has an airline reference. */
+    public boolean ticketed() {
+        return supplierRef != null && (!roundTrip() || returnLeg.supplierRef() != null);
+    }
 
     @Override
     public String toString() {

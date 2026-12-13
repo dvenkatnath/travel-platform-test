@@ -6,6 +6,7 @@ import com.travelplatform.transaction.booking.clients.Clients;
 import com.travelplatform.transaction.booking.store.Booking;
 import com.travelplatform.transaction.booking.store.BookingStore;
 import com.travelplatform.transaction.booking.store.FailureCode;
+import com.travelplatform.transaction.booking.store.ReturnLeg;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -47,6 +48,21 @@ public class BookingActivitiesImpl implements BookingActivities {
             if (q.sell().compareTo(b.expectedSell()) != 0) {
                 return StepResult.failed(FailureCode.PRICE_CHANGED, "Was " + b.expectedSell().toPlainString() + ", now " + q.sell().toPlainString());
             }
+            if (!b.roundTrip()) {
+                return StepResult.success();
+            }
+            ReturnLeg leg = b.returnLeg();
+            Clients.QuoteOutcome back = pricing.quote(tenant, leg.offerRef(), leg.searchJson(), b.customerSegment(), b.eligibleFareTypes());
+            if (back.kind() != Clients.QuoteOutcome.Kind.OK) {
+                return StepResult.failed(FailureCode.FARE_GONE, "Return: " + back.kind().name());
+            }
+            Clients.Quote r = back.quote();
+            store.recordReturnQuote(bookingId, r.supplierId(), r.offerId(), r.segmentsJson(), r.fareFamily(), r.fareType(),
+                    r.promotion(), r.sell(), r.net(), r.margin());
+            if (r.sell().compareTo(leg.expectedSell()) != 0) {
+                return StepResult.failed(FailureCode.PRICE_CHANGED,
+                        "Return was " + leg.expectedSell().toPlainString() + ", now " + r.sell().toPlainString());
+            }
             return StepResult.success();
         });
     }
@@ -62,7 +78,7 @@ public class BookingActivitiesImpl implements BookingActivities {
                 return StepResult.failed(FailureCode.NOT_ENOUGH_POINTS, hold.reason());
             }
             store.recordPointsHold(bookingId, hold.holdId(), b.pointsRequested(), hold.value());
-            if (hold.value().compareTo(b.sell()) > 0) {
+            if (hold.value().compareTo(b.totalSell()) > 0) {
                 return StepResult.failed(FailureCode.TOO_MANY_POINTS, "Points worth " + hold.value().toPlainString());
             }
             return StepResult.success();
@@ -72,7 +88,7 @@ public class BookingActivitiesImpl implements BookingActivities {
     @Override
     public StepResult authorizePayment(String tenant, String bookingId) {
         return inTenant(tenant, bookingId, b -> {
-            BigDecimal card = b.sell().subtract(b.pointsValue());
+            BigDecimal card = b.totalSell().subtract(b.pointsValue());
             store.recordCardAmount(bookingId, card);
             if (card.signum() == 0) {
                 return StepResult.success();
@@ -91,15 +107,32 @@ public class BookingActivitiesImpl implements BookingActivities {
         });
     }
 
+    /**
+     * Tickets the outbound flight, then the return one. Each leg is skipped if an earlier attempt
+     * already ticketed it. If the return is refused, the step fails and the saga's undo cancels
+     * the outbound ticket, so the customer never ends up with half a round trip.
+     */
     @Override
     public StepResult ticket(String tenant, String bookingId) {
         return inTenant(tenant, bookingId, b -> {
-            Clients.TicketOutcome ticket = supplier.book(tenant, b.supplierId(), b.offerId(), b.searchJson(),
-                    b.travellersJson(), b.contactJson(), bookingId + ":ticket");
-            if (!ticket.confirmed()) {
-                return StepResult.failed(FailureCode.AIRLINE_REJECTED, ticket.reason());
+            if (b.supplierRef() == null) {
+                Clients.TicketOutcome ticket = supplier.book(tenant, b.supplierId(), b.offerId(), b.searchJson(),
+                        b.travellersJson(), b.contactJson(), bookingId + ":ticket");
+                if (!ticket.confirmed()) {
+                    return StepResult.failed(FailureCode.AIRLINE_REJECTED, ticket.reason());
+                }
+                store.recordTicket(bookingId, ticket.pnr(), ticket.supplierRef(), !b.roundTrip());
             }
-            store.recordTicket(bookingId, ticket.pnr(), ticket.supplierRef());
+            if (!b.roundTrip() || b.returnLeg().supplierRef() != null) {
+                return StepResult.success();
+            }
+            ReturnLeg leg = b.returnLeg();
+            Clients.TicketOutcome back = supplier.book(tenant, leg.supplierId(), leg.offerId(), leg.searchJson(),
+                    b.travellersJson(), b.contactJson(), bookingId + ":ticket-return");
+            if (!back.confirmed()) {
+                return StepResult.failed(FailureCode.AIRLINE_REJECTED, "Return: " + back.reason());
+            }
+            store.recordReturnTicket(bookingId, back.pnr(), back.supplierRef());
             return StepResult.success();
         });
     }
@@ -151,6 +184,9 @@ public class BookingActivitiesImpl implements BookingActivities {
             if (b.supplierRef() != null) {
                 supplier.cancel(tenant, b.supplierId(), b.supplierRef());
             }
+            if (b.roundTrip() && b.returnLeg().supplierRef() != null) {
+                supplier.cancel(tenant, b.returnLeg().supplierId(), b.returnLeg().supplierRef());
+            }
         });
     }
 
@@ -166,7 +202,8 @@ public class BookingActivitiesImpl implements BookingActivities {
         event.put("bookingId", b.id());
         event.put("status", status);
         event.put("customerRef", b.customerRef());
-        event.put("sell", b.sell() == null ? null : b.sell().toPlainString());
+        event.put("sell", b.totalSell() == null ? null : b.totalSell().toPlainString());
+        event.put("roundTrip", b.roundTrip());
         event.put("pointsUsed", b.pointsUsed());
         return json.writeValueAsString(event);
     }

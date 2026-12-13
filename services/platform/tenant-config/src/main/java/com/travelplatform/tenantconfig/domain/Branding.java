@@ -13,7 +13,8 @@ public record Branding(
         String logoUrl,
         String headingFont,
         String bodyFont,
-        String pointsName) {
+        String pointsName,
+        PointsDisplay pointsDisplay) {
 
     /** White text sits on the primary colour in headers and buttons: WCAG AA for normal text. */
     public static final double MIN_PRIMARY_CONTRAST = 4.5;
@@ -35,6 +36,9 @@ public record Branding(
         if (pointsName == null || pointsName.isBlank() || pointsName.length() > 40) {
             throw new InvalidConfigException("Points name must be 1 to 40 characters");
         }
+        if (pointsDisplay == null) {
+            pointsDisplay = PointsDisplay.DEFAULT;
+        }
     }
 
     public String effectiveHeadingFont() {
@@ -46,6 +50,6 @@ public record Branding(
     }
 
     public Branding withTheme(Theme newTheme) {
-        return new Branding(newTheme, primaryColor, accentColor, logoUrl, headingFont, bodyFont, pointsName);
+        return new Branding(newTheme, primaryColor, accentColor, logoUrl, headingFont, bodyFont, pointsName, pointsDisplay);
     }
 }
