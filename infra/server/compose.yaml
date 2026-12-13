@@ -1,0 +1,176 @@
+# The whole demo on one server: `./setup.sh` once, then `docker compose up -d --build`.
+# Mirrors production's shape: a shared control-plane database for non-personal configuration and
+# one PHYSICALLY SEPARATE Postgres server per bank. Suppliers, bank sign-in, loyalty (LMS) and
+# payments are the built-in mocks. Only the front door (web) publishes ports.
+name: travel-demo
+
+x-java: &java
+  restart: unless-stopped
+  mem_limit: 768m
+  environment: &java-env
+    CONTROL_PLANE_DB_URL: jdbc:postgresql://control-plane-db:5432/control_plane
+    CONTROL_PLANE_DB_USER: travel
+    CONTROL_PLANE_DB_PASSWORD: ${CONTROL_PLANE_DB_PASSWORD:?run ./setup.sh first}
+    SUPPLIER_GATEWAY_URL: http://supplier-gateway:8082
+    SRP_URL: http://srp-decision:8083
+    PAYMENTS_URL: http://payments:8085
+    LOYALTY_URL: http://loyalty:8086
+  depends_on:
+    control-plane-db: { condition: service_healthy }
+
+x-java-build: &java-build
+  context: ../..
+  dockerfile: infra/server/java.Dockerfile
+
+x-bank-db: &bank-db
+  image: postgres:17
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U travel -d travel"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
+x-node-build: &node-build
+  context: ../..
+  dockerfile: infra/server/node.Dockerfile
+  args:
+    PUBLIC_CUSTOMER_URL: ${PUBLIC_CUSTOMER_URL:?run ./setup.sh first}
+    PUBLIC_CONSOLE_URL: ${PUBLIC_CONSOLE_URL:?run ./setup.sh first}
+
+services:
+  control-plane-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: control_plane
+      POSTGRES_USER: travel
+      POSTGRES_PASSWORD: ${CONTROL_PLANE_DB_PASSWORD}
+    volumes: [control-plane-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U travel -d control_plane"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  aurora-db:
+    <<: *bank-db
+    environment: { POSTGRES_DB: travel, POSTGRES_USER: travel, POSTGRES_PASSWORD: "${AURORA_DB_PASSWORD}", TP_TENANT_ID: aurora }
+    volumes: [aurora-data:/var/lib/postgresql/data, ../local/init/10-tenant-marker.sh:/docker-entrypoint-initdb.d/10-tenant-marker.sh:ro]
+
+  meridian-db:
+    <<: *bank-db
+    environment: { POSTGRES_DB: travel, POSTGRES_USER: travel, POSTGRES_PASSWORD: "${MERIDIAN_DB_PASSWORD}", TP_TENANT_ID: meridian }
+    volumes: [meridian-data:/var/lib/postgresql/data, ../local/init/10-tenant-marker.sh:/docker-entrypoint-initdb.d/10-tenant-marker.sh:ro]
+
+  saffron-db:
+    <<: *bank-db
+    environment: { POSTGRES_DB: travel, POSTGRES_USER: travel, POSTGRES_PASSWORD: "${SAFFRON_DB_PASSWORD}", TP_TENANT_ID: saffron }
+    volumes: [saffron-data:/var/lib/postgresql/data, ../local/init/10-tenant-marker.sh:/docker-entrypoint-initdb.d/10-tenant-marker.sh:ro]
+
+  # Workflow engine for the booking saga: single-node server with a file database. Enough for a
+  # demo server; the AWS environment runs a proper cluster.
+  temporal:
+    image: temporalio/temporal:latest
+    restart: unless-stopped
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db", "--headless"]
+    volumes: [temporal-data:/home/temporal]
+
+  tenant-config:
+    <<: *java
+    image: travel-demo/tenant-config
+    build: { <<: *java-build, target: tenant-config }
+
+  supplier-gateway:
+    <<: *java
+    image: travel-demo/supplier-gateway
+    build: { <<: *java-build, target: supplier-gateway }
+
+  srp-decision:
+    <<: *java
+    image: travel-demo/srp-decision
+    build: { <<: *java-build, target: srp-decision }
+
+  payments:
+    <<: *java
+    image: travel-demo/payments
+    build: { <<: *java-build, target: payments }
+    depends_on: {}
+
+  loyalty:
+    <<: *java
+    image: travel-demo/loyalty
+    build: { <<: *java-build, target: loyalty }
+    depends_on: {}
+
+  booking:
+    <<: *java
+    image: travel-demo/booking
+    build: { <<: *java-build, target: booking }
+    environment:
+      <<: *java-env
+      TEMPORAL_MODE: server
+      TEMPORAL_TARGET: temporal:7233
+      SPRING_CONFIG_ADDITIONALLOCATION: file:/config/tenants.yaml
+      AURORA_DB_PASSWORD: ${AURORA_DB_PASSWORD}
+      MERIDIAN_DB_PASSWORD: ${MERIDIAN_DB_PASSWORD}
+      SAFFRON_DB_PASSWORD: ${SAFFRON_DB_PASSWORD}
+    volumes: [./tenants.yaml:/config/tenants.yaml:ro]
+    depends_on:
+      aurora-db: { condition: service_healthy }
+      meridian-db: { condition: service_healthy }
+      saffron-db: { condition: service_healthy }
+      temporal: { condition: service_started }
+
+  customer-bff:
+    image: travel-demo/customer-bff
+    build: { <<: *node-build, target: customer-bff }
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      TENANT_CONFIG_URL: http://tenant-config:8081
+      SRP_URL: http://srp-decision:8083
+      BOOKING_URL: http://booking:8084
+      LOYALTY_URL: http://loyalty:8086
+      SESSION_SECRET: ${CUSTOMER_SESSION_SECRET:?run ./setup.sh first}
+      AURORA_SSO_SECRET: ${AURORA_SSO_SECRET}
+      MERIDIAN_SSO_SECRET: ${MERIDIAN_SSO_SECRET}
+      SAFFRON_SSO_SECRET: ${SAFFRON_SSO_SECRET}
+      MOCK_IDP: "true"
+
+  console-bff:
+    image: travel-demo/console-bff
+    build: { <<: *node-build, target: console-bff }
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      TENANT_CONFIG_URL: http://tenant-config:8081
+      SRP_URL: http://srp-decision:8083
+      SUPPLIER_GATEWAY_URL: http://supplier-gateway:8082
+      SESSION_SECRET: ${CONSOLE_SESSION_SECRET:?run ./setup.sh first}
+      MOCK_IDP: "true"
+
+  web:
+    image: travel-demo/web
+    build: { <<: *node-build, target: web }
+    restart: unless-stopped
+    ports:
+      - "${CUSTOMER_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${CONSOLE_PORT:-8081}:8081"
+    environment:
+      CUSTOMER_SITE: ${CUSTOMER_SITE:-:80}
+      CONSOLE_SITE: ${CONSOLE_SITE:-:8081}
+      PUBLIC_CONSOLE_URL: ${PUBLIC_CONSOLE_URL}
+      DEMO_USER: ${DEMO_USER:-demo}
+      DEMO_PASSWORD_HASH: ${DEMO_PASSWORD_HASH:?run ./setup.sh first}
+    volumes: [caddy-data:/data]
+    depends_on: [customer-bff, console-bff]
+
+volumes:
+  control-plane-data:
+  aurora-data:
+  meridian-data:
+  saffron-data:
+  temporal-data:
+  caddy-data:
