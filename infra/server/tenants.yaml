@@ -1,0 +1,20 @@
+# The demo banks' own databases, each a separate Postgres server in compose.yaml.
+# Passwords come from the environment (.env), never from this file.
+tp:
+  tenancy:
+    tenants:
+      aurora:
+        display-name: Aurora Bank
+        jdbc-url: jdbc:postgresql://aurora-db:5432/travel
+        username: travel
+        password: ${AURORA_DB_PASSWORD}
+      meridian:
+        display-name: Meridian Bank
+        jdbc-url: jdbc:postgresql://meridian-db:5432/travel
+        username: travel
+        password: ${MERIDIAN_DB_PASSWORD}
+      saffron:
+        display-name: Saffron Finance
+        jdbc-url: jdbc:postgresql://saffron-db:5432/travel
+        username: travel
+        password: ${SAFFRON_DB_PASSWORD}

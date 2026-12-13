@@ -61,5 +61,6 @@ make down      # stop the stack (make reset also deletes its data)
 | Bank console (branding with live preview, home layout, search rules with simulation, suppliers) | `apps/console-web` ([ADR 0009](docs/adr/0009-bank-console.md)) |
 | Per-bank schema migrations | `libs/java/tenancy` (`TenantMigrations`) |
 | Local stack | `infra/local/` |
+| Whole demo on one server (Docker Compose, HTTPS, deployment guide) | `infra/server/` ([guide](infra/server/README.md)) |
 
 Demo banks are fictional: **Aurora Bank**, **Meridian Bank**, **Saffron Finance**. Never use real bank brands in demos.
