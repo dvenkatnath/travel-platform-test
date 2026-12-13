@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:srp;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS srp\;SET SCHEMA srp
+    username: sa
+    password: ""

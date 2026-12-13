@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: srp-decision
+  datasource:
+    url: ${CONTROL_PLANE_DB_URL:jdbc:postgresql://localhost:5432/control_plane}
+    username: ${CONTROL_PLANE_DB_USER:travel}
+    password: ${CONTROL_PLANE_DB_PASSWORD:local-only}
+    hikari:
+      schema: srp
+  flyway:
+    default-schema: srp
+    create-schemas: true
+
+server:
+  port: ${PORT:8083}
+
+tp:
+  srp:
+    supplier-gateway:
+      url: ${SUPPLIER_GATEWAY_URL:http://localhost:8082}
+      timeout: 5s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
