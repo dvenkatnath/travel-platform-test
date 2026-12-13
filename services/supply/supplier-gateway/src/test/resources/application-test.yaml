@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:supply;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS supply\;SET SCHEMA supply
+    username: sa
+    password: ""
+    hikari:
+      schema: supply
+tp:
+  gateway:
+    search-budget: 2s
