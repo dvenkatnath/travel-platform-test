@@ -5,6 +5,7 @@ import com.travelplatform.tenancy.TenantDatabase;
 import com.travelplatform.tenancy.TenantDirectory;
 import com.travelplatform.tenancy.TenantId;
 import com.travelplatform.tenancy.TenantRegistration;
+import com.travelplatform.tenancy.flyway.TenantMigrations;
 import com.travelplatform.tenancy.jdbc.TenantRoutingDataSource;
 import com.travelplatform.tenancy.web.TenantHeaderFilter;
 import java.util.List;
@@ -12,6 +13,7 @@ import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -47,6 +49,26 @@ public class TenancyAutoConfiguration {
     @ConditionalOnMissingBean(DataSource.class)
     public TenantRoutingDataSource tenantRoutingDataSource(TenantDirectory directory, TenancyProperties properties) {
         return new TenantRoutingDataSource(directory, properties.isVerifyMarker());
+    }
+
+    /**
+     * Runs the service's per-bank migrations at startup when {@code tp.tenancy.migrations.schema}
+     * is set. The service should set {@code spring.flyway.enabled=false}: there is no shared
+     * database for Spring Boot's own Flyway to migrate.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.flywaydb.core.Flyway")
+    @ConditionalOnProperty(prefix = "tp.tenancy.migrations", name = "schema")
+    static class Migrations {
+
+        @Bean
+        @ConditionalOnMissingBean
+        TenantMigrations tenantMigrations(TenantDirectory directory, DataSource dataSource, TenancyProperties properties) {
+            TenantMigrations migrations = new TenantMigrations(directory, dataSource,
+                    properties.getMigrations().getSchema(), properties.getMigrations().getLocation());
+            migrations.migrateAll();
+            return migrations;
+        }
     }
 
     @Configuration(proxyBeanMethods = false)

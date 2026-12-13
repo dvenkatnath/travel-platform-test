@@ -2,6 +2,8 @@ package com.travelplatform.srp;
 
 import com.travelplatform.model.FareOffer;
 import com.travelplatform.model.FlightSearchRequest;
+import com.travelplatform.model.SupplierId;
+import com.travelplatform.srp.engine.PricedFare;
 import com.travelplatform.srp.engine.SortOrder;
 import com.travelplatform.srp.engine.SrpEngine;
 import com.travelplatform.srp.engine.SrpResult;
@@ -12,6 +14,7 @@ import com.travelplatform.srp.store.PolicyStore;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -40,6 +43,14 @@ public class SrpService {
     public SrpResult results(String tenant, FlightSearchRequest request, CustomerContext customer, SortOrder sort) {
         SrpPolicy policy = policy(tenant);
         return engine.decide(offers.search(tenant, request), policy, customer, sort, LocalDate.now(clock));
+    }
+
+    /** The chosen offer, re-priced by its supplier and priced by this bank's policy; empty when the fare is gone. */
+    public Optional<PricedFare> quote(String tenant, SupplierId supplier, String offerId, FlightSearchRequest request,
+                                      CustomerContext customer) {
+        SrpPolicy policy = policy(tenant);
+        return offers.reprice(tenant, supplier, offerId, request)
+                .map(offer -> engine.quote(offer, policy, customer, LocalDate.now(clock)));
     }
 
     public Simulation simulate(String tenant, SrpPolicy draft, FlightSearchRequest request, CustomerContext customer) {

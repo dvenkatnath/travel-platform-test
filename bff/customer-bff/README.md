@@ -15,5 +15,8 @@ pnpm --filter @tp/customer-bff test
 | `GET /api/session`, `POST /api/session/logout` | Who is signed in |
 | `GET /api/experience` | The bank's theme, branding and home layout (tenant config service) |
 | `POST /api/flights/results` | Search results from `srp-decision`; tenant and customer segment come from the session, never the request |
+| `POST /api/flights/quote` | Checkout price for a chosen fare, without net price, margin or supplier |
+| `GET /api/points` | Live points balance from the bank's loyalty system (503 hides the points option) |
+| `POST /api/bookings`, `GET /api/bookings/:id`, `GET /api/trips` | Start and follow a booking, and list trips, always as the session's customer |
 
-Environment: `PORT`, `TENANT_CONFIG_URL`, `SRP_URL`, `SESSION_SECRET`, `AURORA_SSO_SECRET`, `MERIDIAN_SSO_SECRET`, `SAFFRON_SSO_SECRET`, `APP_URL`, `MOCK_IDP`. Local defaults are for development only; every secret must be set outside it.
+Environment: `PORT`, `TENANT_CONFIG_URL`, `SRP_URL`, `BOOKING_URL`, `LOYALTY_URL`, `SESSION_SECRET`, `AURORA_SSO_SECRET`, `MERIDIAN_SSO_SECRET`, `SAFFRON_SSO_SECRET`, `APP_URL`, `MOCK_IDP`. Local defaults are for development only; every secret must be set outside it.

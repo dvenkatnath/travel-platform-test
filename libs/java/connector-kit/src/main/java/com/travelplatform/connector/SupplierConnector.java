@@ -30,4 +30,18 @@ public interface SupplierConnector {
      * offer, whose price may differ from the one shown in results.
      */
     Optional<FareOffer> reprice(String offerId, FlightSearchRequest originalRequest, SupplierCall call);
+
+    /**
+     * Books an offer. Must be idempotent on {@link BookingRequest#idempotencyKey()}: a retry with
+     * the same key returns the first answer and never books twice.
+     *
+     * @throws SupplierException when the supplier failed; the saga may retry with the same key
+     */
+    SupplierBooking book(BookingRequest request, SupplierCall call);
+
+    /**
+     * Cancels a booking this connector made, as compensation when a later saga step fails.
+     * Cancelling an already cancelled booking is not an error.
+     */
+    void cancel(String supplierRef, SupplierCall call);
 }

@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: loyalty
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8086}
+
+tp:
+  loyalty:
+    # Banks whose loyalty system is the in-memory mock. A real bank gets its own adapter bean.
+    mock-tenants: aurora,meridian,saffron
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

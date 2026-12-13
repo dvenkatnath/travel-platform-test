@@ -129,6 +129,36 @@ class SrpApiTest {
                 .andExpect(jsonPath("$.defaultMarkup.percent", not(nullValue())));
     }
 
+    @Test
+    void quotesTheChosenFareAtTheSamePriceAsTheResultsPage() throws Exception {
+        String page = results("aurora", "").andReturn().getResponse().getContentAsString();
+        String offerRef = com.jayway.jsonpath.JsonPath.read(page, "$.journeys[0].fares[0].offerRef");
+        String shownPrice = com.jayway.jsonpath.JsonPath.read(page, "$.journeys[0].fares[0].price.amount");
+        quote("aurora", offerRef, "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offerRef").value(offerRef))
+                .andExpect(jsonPath("$.sell.amount").value(shownPrice))
+                .andExpect(jsonPath("$.margin.amount").isString())
+                .andExpect(jsonPath("$.segments[0].origin").value("DEL"));
+    }
+
+    @Test
+    void quoteSaysWhenTheFareIsGoneOrNotForThisCustomer() throws Exception {
+        String gone = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("mock-airhub|nope".getBytes());
+        quote("aurora", gone, "").andExpect(status().isGone());
+        quote("aurora", "%%%", "").andExpect(status().isBadRequest());
+
+        String page = results("saffron", ",\"customer\":{\"eligibleFareTypes\":[\"SENIOR_CITIZEN\"]}")
+                .andReturn().getResponse().getContentAsString();
+        java.util.List<String> senior = com.jayway.jsonpath.JsonPath.read(page, "$.journeys[*].fares[?(@.fareType == 'SENIOR_CITIZEN')].offerRef");
+        quote("saffron", senior.getFirst(), "").andExpect(status().isForbidden());
+    }
+
+    private ResultActions quote(String tenant, String offerRef, String extra) throws Exception {
+        return mvc.perform(post("/api/v1/flights/quote").header("X-Tenant-Id", tenant).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"offerRef\":\"" + offerRef + "\"," + SEARCH + extra + "}"));
+    }
+
     private static java.math.BigDecimal cheapest(String json) {
         int i = json.indexOf("\"cheapestPrice\":{\"amount\":\"") + 27;
         return new java.math.BigDecimal(json.substring(i, json.indexOf('"', i)));

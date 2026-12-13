@@ -49,3 +49,16 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+
+  # Workflow engine for the booking saga. Single-node dev server with a file database; the demo
+  # environment runs a proper cluster. Web UI at http://localhost:8233. Without Docker, run the
+  # booking service with TEMPORAL_MODE=embedded instead.
+  temporal:
+    image: temporalio/temporal:latest
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db"]
+    ports: ["7233:7233", "8233:8233"]
+    volumes:
+      - temporal-data:/data
+
+volumes:
+  temporal-data:

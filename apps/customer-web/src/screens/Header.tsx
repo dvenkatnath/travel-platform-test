@@ -1,6 +1,6 @@
 import type { Experience } from "../api";
 
-export function Header({ experience, onBack, title }: { experience: Experience; onBack?: () => void; title?: string }) {
+export function Header({ experience, onBack, title }: { experience: Experience; onBack?: (() => void) | undefined; title?: string }) {
   const { tenant, branding } = experience;
   return (
     <header className="header">

@@ -2,7 +2,7 @@
 
 White-label travel booking embedded inside Indian banking apps (B2B2C). A bank's customers search and book flights (and later hotels and more) from within the bank's own app, paying with cards, UPI or loyalty points, under the bank's branding.
 
-> **Status:** Milestone M4 (customer app and BFF). See the build milestone plan for what comes next.
+> **Status:** Milestone M5 (booking with points plus pay). See the build milestone plan for what comes next.
 
 ## What makes it different
 
@@ -25,7 +25,7 @@ White-label travel booking embedded inside Indian banking apps (B2B2C). A bank's
 apps/            React front ends (customer-web, console-web)
 bff/             TypeScript backends-for-frontends
 services/        Java/Spring Boot microservices, by domain
-connectors/      Supplier connectors (suppliers/tripjack first)
+connectors/      Plug-ins: suppliers (mock, TripJack next), loyalty (mock LMS), payments (mock gateway)
 libs/            Shared libraries (java, ts)
 infra/           Terraform and Kubernetes
 docs/adr/        Architecture decision records
@@ -37,7 +37,7 @@ tools/           Dev and build tooling
 Prerequisites: Java 21, Node 22 with pnpm 10, Docker.
 
 ```bash
-make up        # control-plane DB + one Postgres per demo bank (Aurora, Meridian, Saffron) + Redis
+make up        # control-plane DB + one Postgres per demo bank (Aurora, Meridian, Saffron) + Redis + Temporal
 make build     # Gradle build and tests, pnpm install and typecheck
 make down      # stop the stack (make reset also deletes its data)
 ```
@@ -54,6 +54,10 @@ make down      # stop the stack (make reset also deletes its data)
 | SRP decision engine (what each bank's results page shows) | `services/discovery/srp-decision` ([ADR 0006](docs/adr/0006-srp-decision-engine.md)) |
 | Customer BFF (bank SSO hand-off, session, API for the app) | `bff/customer-bff` ([ADR 0007](docs/adr/0007-customer-app-and-bff.md)) |
 | Customer web app (three themes, widget home, results, fares) | `apps/customer-web` ([ADR 0007](docs/adr/0007-customer-app-and-bff.md)) |
+| Booking saga (price check, points, payment, ticket, undo) | `services/transaction/booking` ([ADR 0008](docs/adr/0008-booking-saga.md)) |
+| Payments over each bank's gateway (mock gateway for demos) | `services/transaction/payments`, `libs/java/payments-kit`, `connectors/payments/mock-psp` |
+| Loyalty over each bank's LMS (mock LMS for demos) | `services/engagement/loyalty`, `libs/java/loyalty-kit`, `connectors/loyalty/mock-lms` |
+| Per-bank schema migrations | `libs/java/tenancy` (`TenantMigrations`) |
 | Local stack | `infra/local/` |
 
 Demo banks are fictional: **Aurora Bank**, **Meridian Bank**, **Saffron Finance**. Never use real bank brands in demos.

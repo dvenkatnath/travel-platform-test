@@ -2,6 +2,7 @@ package com.travelplatform.srp.api;
 
 import com.travelplatform.srp.SrpService;
 import com.travelplatform.srp.source.GatewayOfferSource;
+import com.travelplatform.srp.engine.NotEligibleException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -26,6 +27,11 @@ class ApiErrors {
     @ExceptionHandler({IllegalArgumentException.class, NullPointerException.class})
     ProblemDetail invalid(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(NotEligibleException.class)
+    ProblemDetail notEligible(NotEligibleException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)

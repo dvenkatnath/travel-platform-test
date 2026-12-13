@@ -6,6 +6,8 @@ export interface Config {
   port: number;
   tenantConfigUrl: string;
   srpUrl: string;
+  bookingUrl: string;
+  loyaltyUrl: string;
   /** Signs the session cookie. */
   sessionSecret: string;
   /** Per-bank secret the bank (here: the mock IdP) signs its hand-off token with. */
@@ -22,6 +24,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(env.PORT ?? 8090),
     tenantConfigUrl: env.TENANT_CONFIG_URL ?? "http://localhost:8081",
     srpUrl: env.SRP_URL ?? "http://localhost:8083",
+    bookingUrl: env.BOOKING_URL ?? "http://localhost:8084",
+    loyaltyUrl: env.LOYALTY_URL ?? "http://localhost:8086",
     sessionSecret: env.SESSION_SECRET ?? local,
     bankSecrets: {
       aurora: env.AURORA_SSO_SECRET ?? `${local}-aurora`,

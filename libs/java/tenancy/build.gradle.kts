@@ -7,6 +7,7 @@ dependencies {
     implementation(libs.hikari)
     implementation(libs.slf4j)
     compileOnly(libs.spring.boot.autoconfigure)
+    compileOnly(libs.flyway.core)
     compileOnly(libs.spring.web)
     compileOnly(libs.jakarta.servlet)
 
@@ -15,5 +16,6 @@ dependencies {
     testImplementation(libs.spring.web)
     testImplementation(libs.spring.test)
     testImplementation(libs.jakarta.servlet)
+    testImplementation(libs.flyway.core)
     testRuntimeOnly(libs.h2)
 }

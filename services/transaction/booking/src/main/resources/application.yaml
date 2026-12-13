@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: booking
+  config:
+    # The demo banks' own databases (infra/local), from the repo root or the service folder.
+    import: optional:file:./infra/local/tenants.local.yaml,optional:file:../../../infra/local/tenants.local.yaml
+  flyway:
+    # No shared database here: tp.tenancy.migrations runs this service's migrations in each bank's database.
+    enabled: false
+  mvc:
+    problemdetails:
+      enabled: true
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${PORT:8084}
+
+tp:
+  tenancy:
+    migrations:
+      schema: booking
+  booking:
+    temporal:
+      mode: ${TEMPORAL_MODE:server}
+      target: ${TEMPORAL_TARGET:localhost:7233}
+    services:
+      srp: ${SRP_URL:http://localhost:8083}
+      supplier-gateway: ${SUPPLIER_GATEWAY_URL:http://localhost:8082}
+      loyalty: ${LOYALTY_URL:http://localhost:8086}
+      payments: ${PAYMENTS_URL:http://localhost:8085}
+
+management:
+  health:
+    # The data source routes per bank; there is no tenant-less database to health-check.
+    db:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,info

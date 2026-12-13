@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: payments
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8085}
+
+tp:
+  payments:
+    # Banks whose payment gateway is the in-memory mock. A real bank gets its own adapter bean.
+    mock-tenants: aurora,meridian,saffron
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

@@ -27,12 +27,27 @@ public class TenancyProperties {
 
     private Map<String, Tenant> tenants = new LinkedHashMap<>();
 
+    private final Migrations migrations = new Migrations();
+
     public boolean isVerifyMarker() { return verifyMarker; }
     public void setVerifyMarker(boolean verifyMarker) { this.verifyMarker = verifyMarker; }
     public List<String> getOpenPaths() { return openPaths; }
     public void setOpenPaths(List<String> openPaths) { this.openPaths = openPaths; }
     public Map<String, Tenant> getTenants() { return tenants; }
     public void setTenants(Map<String, Tenant> tenants) { this.tenants = tenants; }
+    public Migrations getMigrations() { return migrations; }
+
+    /** Per-bank schema migrations for the service, run at startup. */
+    public static class Migrations {
+        /** The service's own schema inside each bank database. Unset means no migrations run. */
+        private String schema;
+        private String location = "classpath:db/tenant";
+
+        public String getSchema() { return schema; }
+        public void setSchema(String schema) { this.schema = schema; }
+        public String getLocation() { return location; }
+        public void setLocation(String location) { this.location = location; }
+    }
 
     public static class Tenant {
         private String displayName;

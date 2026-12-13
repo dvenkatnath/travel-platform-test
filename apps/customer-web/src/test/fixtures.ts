@@ -9,7 +9,10 @@ export const experience = (theme: Experience["branding"]["theme"] = "PREMIUM", w
   layout: { version: 2, widgets: widgets as Experience["layout"]["widgets"] },
 });
 
-export const customer: Customer = { tenant: "aurora", firstName: "Asha", segment: "INFINITE", pointsBalance: 42500, eligibleFareTypes: [] };
+export const customer: Customer = {
+  tenant: "aurora", firstName: "Asha", segment: "INFINITE", pointsBalance: 42500, eligibleFareTypes: [],
+  profile: { title: "Ms", lastName: "Rao", email: "asha.rao@example.com", phone: "+91 98200 10001" },
+};
 
 const money = (amount: string) => ({ amount, currency: "INR" });
 
