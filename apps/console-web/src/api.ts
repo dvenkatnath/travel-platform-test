@@ -1,0 +1,169 @@
+/** Types and calls for the console BFF. Shapes mirror the platform APIs (see the service READMEs). */
+
+export type ThemeName = "CLASSIC" | "PREMIUM" | "VIVID";
+export type WidgetType = "GREET" | "TABS" | "SEARCH" | "BALANCE" | "OFFER" | "TRIPS" | "TRUST";
+export type Role = "branding" | "rules" | "suppliers";
+
+export interface Me {
+  tenant: string;
+  tenantName: string;
+  staffId: string;
+  name: string;
+  title: string;
+  roles: Role[];
+}
+
+export interface DemoBank {
+  id: string;
+  displayName: string;
+  staff: Array<{ id: string; name: string; title: string }>;
+}
+
+export interface Branding {
+  theme: ThemeName;
+  primaryColor: string;
+  accentColor: string;
+  logoUrl: string | null;
+  headingFont: string | null;
+  bodyFont: string | null;
+  effectiveFonts?: { heading: string; body: string };
+  pointsName: string;
+}
+
+export interface LayoutVersion {
+  version: number;
+  widgets: WidgetType[];
+  active: boolean;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface Experience {
+  tenant: { id: string; displayName: string; status: string };
+  branding: Branding & { effectiveFonts: { heading: string; body: string } };
+  layout: LayoutVersion;
+}
+
+export interface Match {
+  origin?: string | null;
+  destination?: string | null;
+  carrier?: string | null;
+  fareType?: string | null;
+  segment?: string | null;
+}
+
+export type Strategy = "CUSTOMER_FIRST" | "BALANCED" | "MARGIN_FIRST";
+
+export interface MarkupRule { name: string; match?: Match | null; percent: number; fixedInr: number }
+
+export interface Promotion {
+  id: string;
+  label: string;
+  match?: Match | null;
+  percentOff?: number | null;
+  fixedOffInr?: number | null;
+  maxOffInr?: number | null;
+  validFrom?: string | null;
+  validTo?: string | null;
+  fundedBy: "BANK" | "PLATFORM";
+}
+
+export interface Guardrails { minMarginInr: number; maxMarkupPercent: number; maxTopPickPremiumPercent: number }
+
+export interface Policy {
+  strategy: Strategy;
+  defaultMarkup: MarkupRule;
+  markupRules: MarkupRule[];
+  promotions: Promotion[];
+  guardrails: Guardrails;
+}
+
+export interface Money { amount: string; currency: string }
+
+export interface Decision {
+  journeyKey: string;
+  fareFamily: string;
+  supplierId: string;
+  net: Money;
+  markupRule: string;
+  markup: Money;
+  discount: Money | null;
+  promotion: string | null;
+  sell: Money;
+  margin: Money;
+}
+
+export interface SimulationSide {
+  summary: { cheapestPrice: Money | null; fastestMinutes: number; fastestPrice: Money | null; recommendedPrice: Money | null } | null;
+  topPick: { journeyKey: string; reasons: string[] } | null;
+  stats: { offersIn: number; ineligibleRemoved: number; duplicatesRemoved: number; promotionsApplied: number; totalMarginOfShownFromFares: Money | number | string };
+  topFive: Decision[];
+}
+
+export interface Simulation {
+  current: SimulationSide;
+  draft: SimulationSide;
+  topPickChanged: boolean;
+  marginChange: Money;
+}
+
+export interface SimSearch { origin: string; destination: string; departureDate: string; adults: number }
+
+export interface Supplier {
+  id: string;
+  displayName: string;
+  enabled: boolean;
+  circuit: string;
+  version: string | null;
+  fareTypes: string[];
+}
+
+export interface AuditEntry {
+  at: string;
+  staffName: string;
+  action: string;
+  detail: string;
+  outcome: "ok" | "rejected" | "failed";
+}
+
+export class SignedOut extends Error {}
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = method === "GET" ? {} : { "x-tp-console": "1" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { method, headers, credentials: "same-origin", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+  if (res.status === 401) throw new SignedOut();
+  const data = (await res.json().catch(() => null)) as unknown;
+  if (!res.ok) {
+    throw new ApiError(res.status, (data as { detail?: string } | null)?.detail ?? "Something went wrong. Please try again.");
+  }
+  return data as T;
+}
+
+export const api = {
+  demoBanks: () => request<DemoBank[]>("GET", "/auth/mock/staff"),
+  me: () => request<Me>("GET", "/api/me"),
+  logout: () => request<{ ok: boolean }>("POST", "/api/logout"),
+  audit: () => request<AuditEntry[]>("GET", "/api/audit"),
+  experience: () => request<Experience>("GET", "/api/experience"),
+  saveBranding: (b: Branding) => request<Branding>("PUT", "/api/branding", b),
+  switchTheme: (theme: ThemeName, applyPresetLayout: boolean) => request<Experience>("PUT", "/api/theme", { theme, applyPresetLayout }),
+  layouts: () => request<LayoutVersion[]>("GET", "/api/layouts"),
+  saveLayout: (widgets: WidgetType[], activate: boolean, note: string | null) =>
+    request<LayoutVersion>("POST", "/api/layouts", { widgets, activate, note }),
+  activateLayout: (version: number) => request<LayoutVersion>("POST", `/api/layouts/${version}/activate`),
+  policy: () => request<Policy>("GET", "/api/srp/policy"),
+  savePolicy: (p: Policy) => request<Policy>("PUT", "/api/srp/policy", p),
+  simulate: (policy: Policy, search: SimSearch, segment: string | null) =>
+    request<Simulation>("POST", "/api/srp/simulate", { policy, search, customer: segment ? { segment, eligibleFareTypes: [] } : null }),
+  suppliers: () => request<Supplier[]>("GET", "/api/suppliers"),
+  switchSupplier: (id: string, enabled: boolean) => request<Supplier>("PUT", `/api/suppliers/${encodeURIComponent(id)}`, { enabled }),
+};
