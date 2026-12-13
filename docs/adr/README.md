@@ -1,0 +1,9 @@
+# Architecture decision records
+
+One file per decision, numbered, never edited after acceptance (supersede with a new ADR instead).
+
+| # | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-monorepo-build-tooling.md) | Monorepo with Gradle for Java and pnpm for TypeScript | Accepted |
+| [0002](0002-tenant-database-routing.md) | Route every request to the bank's own database, fail closed | Accepted |
+| [0003](0003-canonical-travel-model.md) | One canonical travel model that all suppliers map into | Accepted |

@@ -1,0 +1,20 @@
+# Spring configuration a service can import to reach the local demo bank databases:
+#   spring.config.import: optional:file:../../infra/local/tenants.local.yaml
+tp:
+  tenancy:
+    tenants:
+      aurora:
+        display-name: Aurora Bank
+        jdbc-url: jdbc:postgresql://localhost:5433/travel
+        username: travel
+        password: local-only
+      meridian:
+        display-name: Meridian Bank
+        jdbc-url: jdbc:postgresql://localhost:5434/travel
+        username: travel
+        password: local-only
+      saffron:
+        display-name: Saffron Finance
+        jdbc-url: jdbc:postgresql://localhost:5435/travel
+        username: travel
+        password: local-only

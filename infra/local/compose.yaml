@@ -1,0 +1,51 @@
+# Local development stack: one shared control-plane database and one PHYSICALLY SEPARATE
+# Postgres server per demo bank, mirroring production (dedicated RDS per bank).
+# Start with `make up`. Passwords here are local-only throwaways.
+name: travel-platform
+
+x-bank-db: &bank-db
+  image: postgres:17
+  environment: &bank-env
+    POSTGRES_DB: travel
+    POSTGRES_USER: travel
+    POSTGRES_PASSWORD: local-only
+  volumes:
+    - ./init/10-tenant-marker.sh:/docker-entrypoint-initdb.d/10-tenant-marker.sh:ro
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U travel -d travel"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+
+services:
+  control-plane-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: control_plane
+      POSTGRES_USER: travel
+      POSTGRES_PASSWORD: local-only
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U travel -d control_plane"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  aurora-db:
+    <<: *bank-db
+    environment: { <<: *bank-env, TP_TENANT_ID: aurora }
+    ports: ["5433:5432"]
+
+  meridian-db:
+    <<: *bank-db
+    environment: { <<: *bank-env, TP_TENANT_ID: meridian }
+    ports: ["5434:5432"]
+
+  saffron-db:
+    <<: *bank-db
+    environment: { <<: *bank-env, TP_TENANT_ID: saffron }
+    ports: ["5435:5432"]
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]

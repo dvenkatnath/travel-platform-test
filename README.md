@@ -2,7 +2,7 @@
 
 White-label travel booking embedded inside Indian banking apps (B2B2C). A bank's customers search and book flights (and later hotels and more) from within the bank's own app, paying with cards, UPI or loyalty points, under the bank's branding.
 
-> **Status:** repository scaffold only. Development starts after UI/UX sign-off.
+> **Status:** Milestone M0 (foundations). See the build milestone plan for what comes next.
 
 ## What makes it different
 
@@ -31,3 +31,22 @@ infra/           Terraform and Kubernetes
 docs/adr/        Architecture decision records
 tools/           Dev and build tooling
 ```
+
+## Getting started
+
+Prerequisites: Java 21, Node 22 with pnpm 10, Docker.
+
+```bash
+make up        # control-plane DB + one Postgres per demo bank (Aurora, Meridian, Saffron) + Redis
+make build     # Gradle build and tests, pnpm install and typecheck
+make down      # stop the stack (make reset also deletes its data)
+```
+
+| What | Where |
+| --- | --- |
+| Tenant context and per-bank DB routing | `libs/java/tenancy` ([ADR 0002](docs/adr/0002-tenant-database-routing.md)) |
+| Canonical travel model | `libs/java/travel-model`, `libs/ts/travel-model` ([ADR 0003](docs/adr/0003-canonical-travel-model.md)) |
+| Build conventions | `build-logic/`, `gradle/libs.versions.toml` ([ADR 0001](docs/adr/0001-monorepo-build-tooling.md)) |
+| Local stack | `infra/local/` |
+
+Demo banks are fictional: **Aurora Bank**, **Meridian Bank**, **Saffron Finance**. Never use real bank brands in demos.
