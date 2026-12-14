@@ -108,6 +108,32 @@ class BookingSagaTest {
     }
 
     @Test
+    void aTicketTheAirlineConfirmsLaterIsWaitedForNotUndone() throws Exception {
+        String ref = FakeServices.offerRef(DATE, new BigDecimal("6300"));
+        long before = FakeServices.lms("aurora").availablePoints("aur-1001");
+
+        String booking = book("aurora", "aur-1001", body("aur-1001", ref, "6300", 1000, "CARD", MockPaymentGateway.APPROVED_CARD, "Slowly"));
+
+        assertThat((String) JsonPath.read(booking, "$.status")).isEqualTo("CONFIRMED");
+        assertThat((String) JsonPath.read(booking, "$.pnr")).matches("[A-Z2-9]{6}");
+        assertThat(FakeServices.lms("aurora").availablePoints("aur-1001")).isEqualTo(before - 1000);
+        assertThat(lastPaymentStatus("aurora")).isEqualTo(Authorization.Status.CAPTURED);
+    }
+
+    @Test
+    void aTicketTheAirlineRefusesLaterIsUndone() throws Exception {
+        String ref = FakeServices.offerRef(DATE, new BigDecimal("6350"));
+        long before = FakeServices.lms("meridian").availablePoints("mer-2002");
+
+        String booking = book("meridian", "mer-2002", body("mer-2002", ref, "6350", 1000, "CARD", MockPaymentGateway.APPROVED_CARD, "SlowFail"));
+
+        assertThat((String) JsonPath.read(booking, "$.status")).isEqualTo("FAILED");
+        assertThat((String) JsonPath.read(booking, "$.failure.code")).isEqualTo("AIRLINE_REJECTED");
+        assertThat(FakeServices.lms("meridian").availablePoints("mer-2002")).isEqualTo(before);
+        assertThat(lastPaymentStatus("meridian")).isEqualTo(Authorization.Status.VOIDED);
+    }
+
+    @Test
     void aPriceChangeStopsBeforeAnythingIsHeldOrCharged() throws Exception {
         String ref = FakeServices.offerRef(DATE, new BigDecimal("6400"));
         long before = FakeServices.lms("aurora").availablePoints("aur-1001");
@@ -149,6 +175,8 @@ class BookingSagaTest {
         create("aurora", body("aur-1001", ref, "5500", 0, "CARD", "4111111111111111", "R4o")).andExpect(status().isBadRequest());
         create("aurora", body("aur-1001", ref, "5500", 0, "CASH", "x", "Rao")).andExpect(status().isBadRequest());
         create("nobank", body("aur-1001", ref, "5500", 0, "UPI", "asha@okaurora", "Rao")).andExpect(status().is4xxClientError());
+        create("aurora", body("aur-1001", ref, "5500", 0, "UPI", "asha@okaurora", "Rao")
+                .replace("\"lastName\":\"Rao\"", "\"lastName\":\"Rao\",\"nationality\":\"India\"")).andExpect(status().isBadRequest());
     }
 
     private static final LocalDate BACK = DATE.plusDays(4);

@@ -16,6 +16,9 @@ public final class Clients {
         TicketOutcome book(String tenant, String supplierId, String offerId, String searchJson, String travellersJson,
                            String contactJson, String idempotencyKey);
 
+        /** Asks again about a booking {@link #book} answered as pending. */
+        TicketOutcome status(String tenant, String supplierId, String supplierRef);
+
         void cancel(String tenant, String supplierId, String supplierRef);
     }
 
@@ -51,7 +54,24 @@ public final class Clients {
         }
     }
 
-    public record TicketOutcome(boolean confirmed, String pnr, String supplierRef, String reason) {}
+    /**
+     * The airline's answer. {@code pending}: the airline has the booking (under {@code supplierRef})
+     * but has not issued the ticket yet.
+     */
+    public record TicketOutcome(boolean confirmed, boolean pending, String pnr, String supplierRef, String reason) {
+
+        public static TicketOutcome confirmed(String pnr, String supplierRef) {
+            return new TicketOutcome(true, false, pnr, supplierRef, null);
+        }
+
+        public static TicketOutcome pending(String supplierRef, String reason) {
+            return new TicketOutcome(false, true, null, supplierRef, reason);
+        }
+
+        public static TicketOutcome rejected(String reason) {
+            return new TicketOutcome(false, false, null, null, reason);
+        }
+    }
 
     public record HoldOutcome(boolean held, String holdId, BigDecimal value, String reason) {}
 

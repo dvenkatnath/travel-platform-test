@@ -115,6 +115,24 @@ public class BookingStore {
                 .param("now", now()).param("id", id).update();
     }
 
+    /** The airline has the outbound booking but has not ticketed it yet. */
+    public void recordPendingTicket(String id, String supplierRef) {
+        jdbc.sql("UPDATE booking.bookings SET supplier_ref = :ref, step = 'TICKET_PENDING', updated_at = :now WHERE id = :id")
+                .param("ref", supplierRef).param("now", now()).param("id", id).update();
+    }
+
+    /** The airline has the return booking but has not ticketed it yet. */
+    public void recordPendingReturnTicket(String id, String supplierRef) {
+        jdbc.sql("UPDATE booking.bookings SET return_supplier_ref = :ref, step = 'TICKET_PENDING', updated_at = :now WHERE id = :id")
+                .param("ref", supplierRef).param("now", now()).param("id", id).update();
+    }
+
+    /** Ticketing has not settled after the saga's longest wait: an operator must look. */
+    @Transactional
+    public void markNeedsAttention(String id, String eventPayload) {
+        outbox(id, "booking.needs_attention", eventPayload);
+    }
+
     public void recordReturnTicket(String id, String pnr, String supplierRef) {
         jdbc.sql("""
                 UPDATE booking.bookings SET return_pnr = :pnr, return_supplier_ref = :ref, step = 'TICKETED', updated_at = :now

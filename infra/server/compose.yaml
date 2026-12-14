@@ -85,6 +85,13 @@ services:
     <<: *java
     image: travel-demo/supplier-gateway
     build: { <<: *java-build, target: supplier-gateway }
+    environment:
+      <<: *java-env
+      # Real supplier, off unless set in .env (see README, "Connecting AerTicket").
+      AERTICKET_ENABLED: ${AERTICKET_ENABLED:-false}
+      AERTICKET_BASE_URL: ${AERTICKET_BASE_URL:-https://dev-booking.elkanio.com/api}
+      AERTICKET_REFRESH_TOKEN: ${AERTICKET_REFRESH_TOKEN:-}
+      AERTICKET_FARE_TYPES: ${AERTICKET_FARE_TYPES:-PUBLISHED}
 
   srp-decision:
     <<: *java

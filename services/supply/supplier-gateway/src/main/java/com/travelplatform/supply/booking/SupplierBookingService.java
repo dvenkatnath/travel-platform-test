@@ -47,6 +47,15 @@ public class SupplierBookingService {
         return guarded(enabled(tenant, supplier), c -> c.book(request, call(tenant, BOOKING_BUDGET)));
     }
 
+    /**
+     * Asks again about a booking the supplier answered as pending. Works even when the bank has
+     * since switched the supplier off: the booking exists either way.
+     */
+    public SupplierBooking check(String tenant, SupplierId supplier, String supplierRef) {
+        ConnectorRegistry.Entry entry = entry(supplier);
+        return entry.connector().checkBooking(supplierRef, call(tenant, BOOKING_BUDGET));
+    }
+
     /** Cancels even when the bank has since switched the supplier off: compensation must always run. */
     public void cancel(String tenant, SupplierId supplier, String supplierRef) {
         // No circuit breaker here: a cancel is attempted even while the supplier looks unhealthy.

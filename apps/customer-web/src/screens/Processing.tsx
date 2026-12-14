@@ -32,7 +32,9 @@ export function Processing({ experience, booking, onUpdate, onSessionExpired, lo
     return () => clearTimeout(timer);
   }, [booking, load, onUpdate, onSessionExpired, intervalMs]);
 
-  const reached = ORDER.indexOf(booking.step);
+  // An airline that is slow to issue the ticket keeps "Booking with the airline" as the current step.
+  const waitingForAirline = booking.step === "TICKET_PENDING";
+  const reached = ORDER.indexOf(waitingForAirline ? "PAYMENT_AUTHORIZED" : booking.step);
   return (
     <>
       <Header experience={experience} title="Booking your trip" />
@@ -49,6 +51,12 @@ export function Processing({ experience, booking, onUpdate, onSessionExpired, lo
             );
           })}
         </ol>
+        {waitingForAirline && (
+          <p className="note" role="status">
+            The airline is taking longer than usual to issue your ticket. Your payment is only reserved, not charged, until
+            they confirm. We're checking with them and will update this screen as soon as they do.
+          </p>
+        )}
         <p className="muted small">Please keep this screen open. Booking reference {booking.id}.</p>
       </main>
     </>

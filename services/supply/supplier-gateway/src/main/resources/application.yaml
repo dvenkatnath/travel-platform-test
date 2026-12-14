@@ -22,6 +22,14 @@ tp:
     search-budget: 3s
     breaker-threshold: 5
     breaker-open-for: 30s
+  suppliers:
+    # AerTicket is deployed when enabled and a refresh token is set; each bank then switches it on
+    # in the console. Fare types beyond PUBLISHED are extra searches: STUDENT, SENIOR_CITIZEN, ARMED_FORCES.
+    aerticket:
+      enabled: ${AERTICKET_ENABLED:false}
+      base-url: ${AERTICKET_BASE_URL:https://dev-booking.elkanio.com/api}
+      refresh-token: ${AERTICKET_REFRESH_TOKEN:}
+      fare-types: ${AERTICKET_FARE_TYPES:PUBLISHED}
 
 management:
   endpoints:

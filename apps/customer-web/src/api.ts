@@ -56,19 +56,25 @@ export interface Quote {
 
 export type PaxType = "ADULT" | "CHILD" | "INFANT";
 
+export type Gender = "MALE" | "FEMALE";
+
 export interface Traveller {
   type: PaxType;
   title: string;
   firstName: string;
   lastName: string;
   dateOfBirth?: string;
+  /** Only asked when the title does not say (Dr, Capt). */
+  gender?: Gender | undefined;
+  /** Two-letter country code. Airlines need it on Indian routes; defaults to India. */
+  nationality?: string;
 }
 
 export interface Contact { email: string; phone: string }
 
 export interface PaymentChoice { type: "CARD" | "UPI"; token: string }
 
-export type BookingStep = "RECEIVED" | "PRICE_CHECKED" | "POINTS_HELD" | "PAYMENT_AUTHORIZED" | "TICKETED" | "DONE" | "UNDONE";
+export type BookingStep = "RECEIVED" | "PRICE_CHECKED" | "POINTS_HELD" | "PAYMENT_AUTHORIZED" | "TICKET_PENDING" | "TICKETED" | "DONE" | "UNDONE";
 
 export interface Booking {
   id: string;

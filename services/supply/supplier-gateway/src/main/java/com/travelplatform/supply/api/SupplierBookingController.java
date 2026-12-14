@@ -3,6 +3,7 @@ package com.travelplatform.supply.api;
 import com.travelplatform.connector.BookingRequest;
 import com.travelplatform.connector.SupplierBooking;
 import com.travelplatform.model.Contact;
+import com.travelplatform.model.Gender;
 import com.travelplatform.model.PaxType;
 import com.travelplatform.model.SupplierId;
 import com.travelplatform.model.Traveller;
@@ -33,9 +34,9 @@ class SupplierBookingController {
     record RepriceRequest(@NotBlank String supplierId, @NotBlank String offerId, @NotNull @Valid SearchRequest search) {}
 
     record TravellerBody(@NotNull PaxType type, String title, @NotBlank String firstName, @NotBlank String lastName,
-                         LocalDate dateOfBirth) {
+                         LocalDate dateOfBirth, Gender gender, String nationality) {
         Traveller toDomain() {
-            return new Traveller(type, title, firstName, lastName, dateOfBirth);
+            return new Traveller(type, title, firstName, lastName, dateOfBirth, gender, nationality);
         }
     }
 
@@ -53,6 +54,8 @@ class SupplierBookingController {
     }
 
     record CancelRequest(@NotBlank String supplierId, @NotBlank String supplierRef) {}
+
+    record StatusRequest(@NotBlank String supplierId, @NotBlank String supplierRef) {}
 
     private final SupplierBookingService bookings;
     private final SupplierEnablementStore enablement;
@@ -79,6 +82,14 @@ class SupplierBookingController {
                 request.travellers().stream().map(TravellerBody::toDomain).toList(),
                 new Contact(request.contact().email(), request.contact().phone()), request.idempotencyKey());
         return BookingView.of(bookings.book(checked, new SupplierId(request.supplierId()), booking));
+    }
+
+    /** The current state of a booking that {@code /book} answered as PENDING. */
+    @PostMapping("/booking-status")
+    BookingView bookingStatus(@RequestHeader(FlightSearchController.TENANT_HEADER) String tenant,
+                              @Valid @RequestBody StatusRequest request) {
+        String checked = Tenants.require(tenant, enablement);
+        return BookingView.of(bookings.check(checked, new SupplierId(request.supplierId()), request.supplierRef()));
     }
 
     @PostMapping("/cancel")

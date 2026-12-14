@@ -59,6 +59,15 @@ public class FakeServices {
     /** Offer ids the airline refuses to ticket on a return leg. Tests set it. */
     public static final java.util.Set<String> REFUSE_RETURN = ConcurrentHashMap.newKeySet();
 
+    /**
+     * Travellers whose surname starts with this get a slow airline: the booking is pending at
+     * first and settles on the second status check. "SlowFail" settles as a refusal.
+     */
+    public static final String SLOW_AIRLINE_SURNAME = "Slow";
+    static final Map<String, int[]> PENDING_CHECKS = new ConcurrentHashMap<>();
+    static final Map<String, String> PENDING_PNR = new ConcurrentHashMap<>();
+    static final java.util.Set<String> AIRLINE_FAILS_LATER = ConcurrentHashMap.newKeySet();
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public static MockLms lms(String tenant) {
@@ -113,7 +122,7 @@ public class FakeServices {
             public Clients.TicketOutcome book(String tenant, String supplierId, String offerId, String searchJson,
                                               String travellersJson, String contactJson, String key) {
                 if (key.endsWith(":ticket-return") && REFUSE_RETURN.contains(offerId)) {
-                    return new Clients.TicketOutcome(false, null, null, "No seats left on the return flight");
+                    return Clients.TicketOutcome.rejected("No seats left on the return flight");
                 }
                 List<Traveller> travellers = new ArrayList<>();
                 for (JsonNode t : JSON.readTree(travellersJson)) {
@@ -126,9 +135,29 @@ public class FakeServices {
                 if (b.isConfirmed()) {
                     TICKETS.put(key, b.supplierRef());
                 }
+                if (b.isConfirmed() && travellers.getFirst().lastName().startsWith(SLOW_AIRLINE_SURNAME)) {
+                    // The airline takes the booking but answers later; see status().
+                    PENDING_CHECKS.put(b.supplierRef(), new int[] {0});
+                    if (travellers.getFirst().lastName().equals("SlowFail")) {
+                        AIRLINE_FAILS_LATER.add(b.supplierRef());
+                    }
+                    PENDING_PNR.put(b.supplierRef(), b.pnr());
+                    return Clients.TicketOutcome.pending(b.supplierRef(), "Airline still ticketing");
+                }
                 return b.isConfirmed()
-                        ? new Clients.TicketOutcome(true, b.pnr(), b.supplierRef(), null)
-                        : new Clients.TicketOutcome(false, null, null, b.reason());
+                        ? Clients.TicketOutcome.confirmed(b.pnr(), b.supplierRef())
+                        : Clients.TicketOutcome.rejected(b.reason());
+            }
+
+            @Override
+            public Clients.TicketOutcome status(String tenant, String supplierId, String supplierRef) {
+                int checks = ++PENDING_CHECKS.get(supplierRef)[0];
+                if (checks < 2) {
+                    return Clients.TicketOutcome.pending(supplierRef, "Airline still ticketing");
+                }
+                return AIRLINE_FAILS_LATER.contains(supplierRef)
+                        ? Clients.TicketOutcome.rejected("The airline could not issue the ticket")
+                        : Clients.TicketOutcome.confirmed(PENDING_PNR.get(supplierRef), supplierRef);
             }
 
             @Override

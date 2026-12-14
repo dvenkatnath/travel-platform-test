@@ -111,30 +111,51 @@ public class BookingActivitiesImpl implements BookingActivities {
      * Tickets the outbound flight, then the return one. Each leg is skipped if an earlier attempt
      * already ticketed it. If the return is refused, the step fails and the saga's undo cancels
      * the outbound ticket, so the customer never ends up with half a round trip.
+     *
+     * <p>A leg the airline has taken but not ticketed yet is recorded with its supplier reference
+     * and no PNR; the step answers pending, and when the saga runs it again it asks the supplier
+     * about that booking instead of booking again.
      */
     @Override
     public StepResult ticket(String tenant, String bookingId) {
         return inTenant(tenant, bookingId, b -> {
-            if (b.supplierRef() == null) {
-                Clients.TicketOutcome ticket = supplier.book(tenant, b.supplierId(), b.offerId(), b.searchJson(),
-                        b.travellersJson(), b.contactJson(), bookingId + ":ticket");
+            if (b.pnr() == null) {
+                Clients.TicketOutcome ticket = b.supplierRef() == null
+                        ? supplier.book(tenant, b.supplierId(), b.offerId(), b.searchJson(), b.travellersJson(), b.contactJson(),
+                                bookingId + ":ticket")
+                        : supplier.status(tenant, b.supplierId(), b.supplierRef());
+                if (ticket.pending()) {
+                    store.recordPendingTicket(bookingId, ticket.supplierRef());
+                    return StepResult.pending(ticket.reason());
+                }
                 if (!ticket.confirmed()) {
                     return StepResult.failed(FailureCode.AIRLINE_REJECTED, ticket.reason());
                 }
                 store.recordTicket(bookingId, ticket.pnr(), ticket.supplierRef(), !b.roundTrip());
             }
-            if (!b.roundTrip() || b.returnLeg().supplierRef() != null) {
+            if (!b.roundTrip() || b.returnLeg().pnr() != null) {
                 return StepResult.success();
             }
             ReturnLeg leg = b.returnLeg();
-            Clients.TicketOutcome back = supplier.book(tenant, leg.supplierId(), leg.offerId(), leg.searchJson(),
-                    b.travellersJson(), b.contactJson(), bookingId + ":ticket-return");
+            Clients.TicketOutcome back = leg.supplierRef() == null
+                    ? supplier.book(tenant, leg.supplierId(), leg.offerId(), leg.searchJson(), b.travellersJson(), b.contactJson(),
+                            bookingId + ":ticket-return")
+                    : supplier.status(tenant, leg.supplierId(), leg.supplierRef());
+            if (back.pending()) {
+                store.recordPendingReturnTicket(bookingId, back.supplierRef());
+                return StepResult.pending("Return: " + back.reason());
+            }
             if (!back.confirmed()) {
                 return StepResult.failed(FailureCode.AIRLINE_REJECTED, "Return: " + back.reason());
             }
             store.recordReturnTicket(bookingId, back.pnr(), back.supplierRef());
             return StepResult.success();
         });
+    }
+
+    @Override
+    public void markNeedsAttention(String tenant, String bookingId) {
+        run(tenant, bookingId, b -> store.markNeedsAttention(bookingId, event(tenant, b, "NEEDS_ATTENTION")));
     }
 
     @Override
