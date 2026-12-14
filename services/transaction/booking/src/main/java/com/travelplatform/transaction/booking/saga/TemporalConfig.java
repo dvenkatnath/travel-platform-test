@@ -47,6 +47,7 @@ public class TemporalConfig {
 
     @Bean(destroyMethod = "close")
     Temporal temporal(TemporalProperties properties) {
+        BookingWorkflowImpl.useFirstTicketCheck(properties.firstTicketCheck());
         if (properties.mode() == TemporalProperties.Mode.EMBEDDED) {
             log.warn("Temporal runs in-process (embedded mode): workflows do not survive a restart. Local demos and tests only.");
             TestWorkflowEnvironment env = TestWorkflowEnvironment.newInstance(TestEnvironmentOptions.newBuilder()

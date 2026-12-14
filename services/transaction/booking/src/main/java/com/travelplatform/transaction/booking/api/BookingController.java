@@ -1,6 +1,7 @@
 package com.travelplatform.transaction.booking.api;
 
 import com.travelplatform.model.Contact;
+import com.travelplatform.model.Gender;
 import com.travelplatform.model.PaxType;
 import com.travelplatform.model.Traveller;
 import com.travelplatform.tenancy.TenantContext;
@@ -53,7 +54,7 @@ class BookingController {
     }
 
     record TravellerBody(@NotNull PaxType type, String title, @NotBlank String firstName, @NotBlank String lastName,
-                         LocalDate dateOfBirth) {}
+                         LocalDate dateOfBirth, Gender gender, String nationality) {}
 
     record ContactBody(@NotBlank String email, @NotBlank String phone) {}
 
@@ -82,7 +83,7 @@ class BookingController {
     ResponseEntity<BookingViews.BookingView> create(@Valid @RequestBody CreateRequest request) {
         // Validate names and contact with the canonical model's rules before anything is stored.
         List<Traveller> travellers = request.travellers().stream()
-                .map(t -> new Traveller(t.type(), t.title(), t.firstName(), t.lastName(), t.dateOfBirth()))
+                .map(t -> new Traveller(t.type(), t.title(), t.firstName(), t.lastName(), t.dateOfBirth(), t.gender(), t.nationality()))
                 .toList();
         new Contact(request.contact().email(), request.contact().phone());
         if (travellers.size() != request.search().total()) {

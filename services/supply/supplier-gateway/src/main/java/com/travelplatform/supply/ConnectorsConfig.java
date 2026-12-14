@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * The connectors this gateway can use. Each is a bean; the registry picks up every
- * {@link SupplierConnector} in the context. TripJack is added here once its docs arrive.
+ * {@link SupplierConnector} in the context. Real suppliers have their own config (see {@link AerTicketConfig}).
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "tp.suppliers.mock.enabled", havingValue = "true", matchIfMissing = true)

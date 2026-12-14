@@ -57,6 +57,16 @@ describe("Review", () => {
     expect(list[0]).toMatchObject({ title: "Ms", firstName: "Asha", lastName: "Rao" });
     expect(travellerErrors(list[2]!)).toContain("Date of birth");
     expect(travellerErrors({ type: "ADULT", title: "", firstName: "R2", lastName: "Rao" })).toContain("First name as on ID");
+    expect(list.every((t) => t.nationality === "IN")).toBe(true);
+  });
+
+  it("asks for a title, a gender when the title doesn't say, and a nationality", () => {
+    const asha = { type: "ADULT" as const, title: "Ms", firstName: "Asha", lastName: "Rao", nationality: "IN" };
+    expect(travellerErrors(asha)).toEqual([]);
+    expect(travellerErrors({ ...asha, title: "" })).toContain("Title");
+    expect(travellerErrors({ ...asha, title: "Dr" })).toContain("Gender");
+    expect(travellerErrors({ ...asha, title: "Dr", gender: "FEMALE" })).toEqual([]);
+    expect(travellerErrors({ ...asha, nationality: "" })).toContain("Nationality");
   });
 
   it("shows the checked price and only continues once every traveller is complete", async () => {
@@ -169,6 +179,13 @@ describe("Processing and result", () => {
       onSessionExpired={() => {}} load={load} intervalMs={1} />);
     expect(screen.getByText("Authorising payment").closest("li")!.getAttribute("aria-current")).toBe("step");
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: "CONFIRMED" })));
+  });
+
+  it("explains when the airline is slow to issue the ticket", () => {
+    render(<Processing experience={experience()} booking={booking({ step: "TICKET_PENDING" })} onUpdate={() => {}}
+      onSessionExpired={() => {}} load={vi.fn(() => new Promise<Booking>(() => {}))} intervalMs={60_000} />);
+    expect(screen.getByText("Booking with the airline").closest("li")!.getAttribute("aria-current")).toBe("step");
+    expect(screen.getByRole("status").textContent).toContain("taking longer than usual");
   });
 
   it("shows the PNR and what was paid with points and card", () => {

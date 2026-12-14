@@ -151,6 +151,19 @@ All commands run from `infra/server`:
 
 The server only holds made-up demo data, so backups are optional. To keep one, use `docker compose exec aurora-db pg_dump -U travel travel > aurora.sql`, and the same for `meridian-db`, `saffron-db` and `control-plane-db`.
 
+### Connecting AerTicket (real flights)
+
+Leave this alone until AerTicket has issued sandbox credentials. Then add to `.env`:
+
+```bash
+AERTICKET_ENABLED=true
+AERTICKET_BASE_URL=https://dev-booking.elkanio.com/api   # AerTicket's dev environment
+AERTICKET_REFRESH_TOKEN='...'                             # from AerTicket; keep it secret
+AERTICKET_FARE_TYPES=PUBLISHED                            # optionally ,STUDENT,SENIOR_CITIZEN,ARMED_FORCES
+```
+
+Run `docker compose up -d supplier-gateway`. AerTicket then shows under Suppliers in each bank's console, switched off; switch it on for a bank to sell its flights there. Its bookings are real bookings in AerTicket's environment, paid from the AerTicket wallet.
+
 ## 9. Troubleshooting
 
 | Symptom | Fix |

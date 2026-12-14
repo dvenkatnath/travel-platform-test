@@ -17,8 +17,15 @@ public interface BookingActivities {
 
     StepResult authorizePayment(String tenant, String bookingId);
 
-    /** The point of no return: once the airline confirms, the remaining steps must succeed. */
+    /**
+     * The point of no return: once the airline confirms, the remaining steps must succeed.
+     * Answers pending while the airline has the booking but has not ticketed it; run it again
+     * later and it checks on the same booking instead of booking again.
+     */
     StepResult ticket(String tenant, String bookingId);
+
+    /** Ticketing has not settled within the saga's longest wait: raise it with operations. */
+    void markNeedsAttention(String tenant, String bookingId);
 
     void capturePayment(String tenant, String bookingId);
 

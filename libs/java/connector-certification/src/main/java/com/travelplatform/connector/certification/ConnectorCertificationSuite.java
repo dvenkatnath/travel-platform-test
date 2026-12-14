@@ -155,14 +155,17 @@ public abstract class ConnectorCertificationSuite {
     protected BookingRequest bookingFor(FareOffer offer, FlightSearchRequest request, String key) {
         List<Traveller> travellers = new ArrayList<>();
         PassengerMix pax = request.passengers();
+        // Titles that imply a gender, and a nationality: real airlines require both on Indian routes.
         for (int i = 0; i < pax.adults(); i++) {
-            travellers.add(new Traveller(PaxType.ADULT, "Ms", "Test", "Adult" + (char) ('a' + i), null));
+            travellers.add(new Traveller(PaxType.ADULT, "Ms", "Test", "Adult" + (char) ('a' + i), null, null, "IN"));
         }
         for (int i = 0; i < pax.children(); i++) {
-            travellers.add(new Traveller(PaxType.CHILD, "Mstr", "Test", "Child" + (char) ('a' + i), request.departureDate().minusYears(8)));
+            travellers.add(new Traveller(PaxType.CHILD, "Mstr", "Test", "Child" + (char) ('a' + i),
+                    request.departureDate().minusYears(8), null, "IN"));
         }
         for (int i = 0; i < pax.infants(); i++) {
-            travellers.add(new Traveller(PaxType.INFANT, "", "Test", "Infant" + (char) ('a' + i), request.departureDate().minusMonths(10)));
+            travellers.add(new Traveller(PaxType.INFANT, "Miss", "Test", "Infant" + (char) ('a' + i),
+                    request.departureDate().minusMonths(10), null, "IN"));
         }
         return new BookingRequest(offer.offerId(), request, travellers, new Contact("sandbox@example.com", "+91 90000 00000"), key);
     }

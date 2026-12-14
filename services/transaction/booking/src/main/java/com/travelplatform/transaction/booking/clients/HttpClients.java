@@ -55,13 +55,20 @@ public class HttpClients {
                 body.put("idempotencyKey", key);
                 ServiceHttp.Response r = http.post(services.supplierGateway() + "/api/v1/flights/book", tenant, body);
                 if (r.status() == 409) {
-                    return new TicketOutcome(false, null, null, "Supplier no longer available for this bank");
+                    return TicketOutcome.rejected("Supplier no longer available for this bank");
                 }
                 requireOk(r, "book");
-                JsonNode b = r.body();
-                return "CONFIRMED".equals(b.path("status").asString())
-                        ? new TicketOutcome(true, b.path("pnr").asString(), b.path("supplierRef").asString(), null)
-                        : new TicketOutcome(false, null, null, b.path("reason").asString("Rejected"));
+                return ticketOutcome(r.body());
+            }
+
+            @Override
+            public TicketOutcome status(String tenant, String supplierId, String supplierRef) {
+                ObjectNode body = http.object();
+                body.put("supplierId", supplierId);
+                body.put("supplierRef", supplierRef);
+                ServiceHttp.Response r = http.post(services.supplierGateway() + "/api/v1/flights/booking-status", tenant, body);
+                requireOk(r, "check booking");
+                return ticketOutcome(r.body());
             }
 
             @Override
@@ -147,5 +154,13 @@ public class HttpClients {
         if (!r.ok()) {
             throw new IllegalStateException(what + " answered " + r.status() + ": " + r.body().path("detail").asString(""));
         }
+    }
+
+    private static TicketOutcome ticketOutcome(JsonNode b) {
+        return switch (b.path("status").asString("")) {
+            case "CONFIRMED" -> TicketOutcome.confirmed(b.path("pnr").asString(), b.path("supplierRef").asString());
+            case "PENDING" -> TicketOutcome.pending(b.path("supplierRef").asString(), b.path("reason").asString("Airline still ticketing"));
+            default -> TicketOutcome.rejected(b.path("reason").asString("Rejected"));
+        };
     }
 }

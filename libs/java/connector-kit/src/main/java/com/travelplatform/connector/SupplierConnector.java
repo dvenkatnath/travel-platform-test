@@ -40,8 +40,22 @@ public interface SupplierConnector {
     SupplierBooking book(BookingRequest request, SupplierCall call);
 
     /**
+     * The current state of a booking that {@link #book} answered as {@link SupplierBooking.Status#PENDING}.
+     * Answers PENDING again while the airline is still working on it. Connectors that never answer
+     * PENDING need not implement this.
+     *
+     * @throws SupplierException when the supplier could not be asked; the caller asks again later
+     */
+    default SupplierBooking checkBooking(String supplierRef, SupplierCall call) {
+        throw new UnsupportedOperationException(id() + " never answers a booking with PENDING");
+    }
+
+    /**
      * Cancels a booking this connector made, as compensation when a later saga step fails.
      * Cancelling an already cancelled booking is not an error.
+     *
+     * @throws SupplierException when the booking cannot be cancelled yet (for example while the
+     *                           airline is still ticketing it); the caller retries later
      */
     void cancel(String supplierRef, SupplierCall call);
 }

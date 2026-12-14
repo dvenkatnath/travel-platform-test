@@ -23,23 +23,45 @@ interface Props {
 
 const NAME = /^[\p{L} .'-]{1,40}$/u;
 
+/** Titles airlines accept, by traveller type. */
+const TITLES: Record<Traveller["type"], string[]> = {
+  ADULT: ["Mr", "Ms", "Mrs", "Dr", "Capt"],
+  CHILD: ["Mstr", "Miss"],
+  INFANT: ["Mstr", "Miss"],
+};
+
+/** Titles that don't say whether the traveller is male or female, so we ask. */
+export const titleNeedsGender = (title: string) => title === "Dr" || title === "Capt";
+
+/** Nationalities, Indian first. Airlines need it on Indian routes (MHA rule for foreign nationals). */
+export const NATIONALITIES: Array<[string, string]> = [
+  ["IN", "Indian"], ["AE", "Emirati"], ["AU", "Australian"], ["BD", "Bangladeshi"], ["CA", "Canadian"],
+  ["CN", "Chinese"], ["FR", "French"], ["DE", "German"], ["IE", "Irish"], ["IT", "Italian"], ["JP", "Japanese"],
+  ["MY", "Malaysian"], ["NP", "Nepali"], ["NL", "Dutch"], ["NZ", "New Zealander"], ["SA", "Saudi"],
+  ["SG", "Singaporean"], ["ZA", "South African"], ["KR", "South Korean"], ["ES", "Spanish"], ["LK", "Sri Lankan"],
+  ["TH", "Thai"], ["GB", "British"], ["US", "American"],
+];
+
 export function blankTravellers(search: Search, customer: Customer): Traveller[] {
   const list: Traveller[] = [];
   for (let i = 0; i < search.adults; i++) {
     list.push(i === 0
-      ? { type: "ADULT", title: customer.profile.title ?? "", firstName: customer.firstName, lastName: customer.profile.lastName ?? "" }
-      : { type: "ADULT", title: "", firstName: "", lastName: "" });
+      ? { type: "ADULT", title: customer.profile.title ?? "", firstName: customer.firstName, lastName: customer.profile.lastName ?? "", nationality: "IN" }
+      : { type: "ADULT", title: "", firstName: "", lastName: "", nationality: "IN" });
   }
-  for (let i = 0; i < search.children; i++) list.push({ type: "CHILD", title: "", firstName: "", lastName: "", dateOfBirth: "" });
-  for (let i = 0; i < search.infants; i++) list.push({ type: "INFANT", title: "", firstName: "", lastName: "", dateOfBirth: "" });
+  for (let i = 0; i < search.children; i++) list.push({ type: "CHILD", title: "", firstName: "", lastName: "", dateOfBirth: "", nationality: "IN" });
+  for (let i = 0; i < search.infants; i++) list.push({ type: "INFANT", title: "", firstName: "", lastName: "", dateOfBirth: "", nationality: "IN" });
   return list;
 }
 
 export function travellerErrors(t: Traveller): string[] {
   const errors: string[] = [];
+  if (!t.title) errors.push("Title");
+  if (titleNeedsGender(t.title) && !t.gender) errors.push("Gender");
   if (!NAME.test(t.firstName.trim())) errors.push("First name as on ID");
   if (!NAME.test(t.lastName.trim())) errors.push("Last name as on ID");
   if (t.type !== "ADULT" && !t.dateOfBirth) errors.push("Date of birth");
+  if (!t.nationality) errors.push("Nationality");
   return errors;
 }
 
@@ -107,8 +129,8 @@ export function Review({ experience, customer, search, offerRef, returnOfferRef,
                 <div className="form-row">
                   <label className="input small-input">
                     <span>Title</span>
-                    <select value={t.title} onChange={(e) => update(i, { title: e.target.value })}>
-                      {["", "Mr", "Ms", "Mrs", "Dr", "Capt", "Mstr", "Miss"].map((x) => <option key={x} value={x}>{x || "—"}</option>)}
+                    <select value={t.title} onChange={(e) => update(i, { title: e.target.value, ...(titleNeedsGender(e.target.value) ? {} : { gender: undefined }) })}>
+                      {["", ...TITLES[t.type]].map((x) => <option key={x} value={x}>{x || "—"}</option>)}
                     </select>
                   </label>
                   <label className="input">
@@ -120,12 +142,28 @@ export function Review({ experience, customer, search, offerRef, returnOfferRef,
                   <span>Last name</span>
                   <input value={t.lastName} autoComplete={i === 0 ? "family-name" : "off"} onChange={(e) => update(i, { lastName: e.target.value })} />
                 </label>
+                {titleNeedsGender(t.title) && (
+                  <label className="input">
+                    <span>Gender</span>
+                    <select value={t.gender ?? ""} onChange={(e) => update(i, { gender: (e.target.value || undefined) as Traveller["gender"] })}>
+                      <option value="">—</option>
+                      <option value="MALE">Male</option>
+                      <option value="FEMALE">Female</option>
+                    </select>
+                  </label>
+                )}
                 {t.type !== "ADULT" && (
                   <label className="input">
                     <span>Date of birth</span>
                     <input type="date" value={t.dateOfBirth ?? ""} onChange={(e) => update(i, { dateOfBirth: e.target.value })} />
                   </label>
                 )}
+                <label className="input">
+                  <span>Nationality</span>
+                  <select value={t.nationality ?? ""} onChange={(e) => update(i, { nationality: e.target.value })}>
+                    {NATIONALITIES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                  </select>
+                </label>
                 {touched && travellerErrors(t).length > 0 && <p className="note" role="alert">Please add: {travellerErrors(t).join(", ")}</p>}
               </section>
             ))}
