@@ -31,3 +31,26 @@ writes `platform.enter` to that bank's audit trail; `POST /api/platform/exit` go
 Inside a bank, the operator uses the same pages and rules as bank staff, and every change shows in
 the bank's Recent changes as "Name (platform team)". Bank staff get 403 on all platform routes;
 bank pages answer 409 until an operator has chosen a bank.
+
+## Users and rights
+
+Bank console users live in tenant config (`console_user`, migration V5), not in this BFF. Sign-in
+(`/auth/mock/login`) asks tenant config, which refuses disabled users, and the session lasts as long
+as the bank's sign-in settings say. Every request re-reads the user's rights, so a right taken away or
+a user disabled takes effect on their next click. People with the **users** right manage others at
+`/api/users` and `/api/sign-in-policy`; nobody can remove their own users right or disable themselves,
+and tenant config keeps at least one active user admin per bank.
+
+Rights: `branding`, `rules`, `suppliers`, `users`, `reports`. A user with none can look but change nothing.
+
+## Supplier reports (demo data)
+
+`GET /api/reports/suppliers?days=7|30|90&product=ALL|FLIGHTS|HOTELS` (reports right) and
+`GET /api/platform/reports/suppliers` (platform team, all active banks) return totals with the
+change against the previous period, a daily series, a per-supplier scorecard (volume, value, margin,
+uptime, latency, errors, confirmation rate and time, price changes at checkout, searches per booking,
+live circuit state), top 10 sectors, top 10 hotel destinations and failure reasons.
+
+Until the reporting service exists, `src/reports.ts` generates this from a seeded, repeatable demo
+history, and every response carries `demoData: true`. The real source is the booking databases per
+bank plus the supplier gateway's call metrics, feeding the analytics store; the response shape stays.

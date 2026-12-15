@@ -4,15 +4,19 @@ import { Activity } from "./pages/Activity";
 import { AllBanks } from "./pages/AllBanks";
 import { BrandingPage } from "./pages/BrandingPage";
 import { LayoutPage } from "./pages/LayoutPage";
+import { ReportsPage } from "./pages/ReportsPage";
 import { RulesPage } from "./pages/RulesPage";
 import { SignIn } from "./pages/SignIn";
 import { SuppliersPage } from "./pages/SuppliersPage";
+import { UsersPage } from "./pages/UsersPage";
 
 export const PAGES = [
   { id: "branding", label: "Theme and branding" },
   { id: "layout", label: "Home layout" },
   { id: "rules", label: "Search rules" },
   { id: "suppliers", label: "Suppliers" },
+  { id: "reports", label: "Supplier reports" },
+  { id: "users", label: "Users and rights" },
   { id: "activity", label: "Recent changes" },
 ] as const;
 
@@ -74,14 +78,17 @@ export function App() {
       <div className="shell">
         <nav aria-label="Console" className="nav">
           <span className="nav-title">Travel console</span>
-          <a href="#" aria-current="page">All banks</a>
+          <a href="#" aria-current={page === "reports" ? undefined : "page"}>All banks</a>
+          <a href="#reports" aria-current={page === "reports" ? "page" : undefined}>Supplier reports</a>
           <span className="nav-soon">Suppliers (platform)</span>
           <span className="nav-soon">Onboard a bank</span>
           {foot}
         </nav>
         <div className="main">
           <header className="topbar"><span className="pill pill-strong">Platform team</span></header>
-          <AllBanks me={me} onSignedOut={signedOut} onEnter={entered} />
+          {page === "reports"
+            ? <ReportsPage me={me} onSignedOut={signedOut} scope="platform" />
+            : <AllBanks me={me} onSignedOut={signedOut} onEnter={entered} />}
         </div>
       </div>
     );
@@ -97,7 +104,6 @@ export function App() {
         ))}
         <span className="nav-soon">Offers and points</span>
         <span className="nav-soon">Bookings</span>
-        <span className="nav-soon">Reports</span>
         {foot}
       </nav>
       <div className="main">
@@ -115,6 +121,8 @@ export function App() {
         {page === "layout" && <LayoutPage {...props} />}
         {page === "rules" && <RulesPage {...props} />}
         {page === "suppliers" && <SuppliersPage {...props} />}
+        {page === "reports" && <ReportsPage {...props} />}
+        {page === "users" && <UsersPage {...props} />}
         {page === "activity" && <Activity {...props} />}
       </div>
     </div>

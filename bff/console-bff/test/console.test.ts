@@ -11,18 +11,42 @@ const config = loadConfig({});
 interface Call { url: string; method: string; body: unknown }
 type Responder = (call: Call) => { status: number; body?: unknown } | undefined;
 
+/** Console users as tenant config holds them (roles in capitals, as upstream). */
+const directory = () => new Map<string, { id: string; name: string; title: string; roles: string[]; status: string }>([
+  ["aurora/priya", { id: "priya", name: "Priya Menon", title: "Digital products admin", roles: ["BRANDING", "REPORTS", "RULES", "SUPPLIERS", "USERS"], status: "ACTIVE" }],
+  ["aurora/rahul", { id: "rahul", name: "Rahul Iyer", title: "Marketing", roles: ["BRANDING"], status: "ACTIVE" }],
+  ["meridian/neha", { id: "neha", name: "Neha Kapoor", title: "Digital products admin", roles: ["BRANDING", "REPORTS", "RULES", "SUPPLIERS", "USERS"], status: "ACTIVE" }],
+  ["meridian/omar", { id: "omar", name: "Omar Siddiqui", title: "Former lead", roles: ["BRANDING"], status: "DISABLED" }],
+  ["saffron/dev", { id: "dev", name: "Dev Malhotra", title: "Auditor (read only)", roles: [], status: "ACTIVE" }],
+]);
+
+/** Answers sign-in and rights checks the way tenant config does. These calls are not recorded. */
+function directoryAnswer(staff: ReturnType<typeof directory>, c: Call): { status: number; body?: unknown } | undefined {
+  const m = /\/api\/v1\/tenants\/([a-z-]+)\/console-users\/([a-z0-9-]+)(\/sign-in)?$/.exec(c.url);
+  if (m && (c.method === "GET" || m[3])) {
+    const u = staff.get(`${m[1]}/${m[2]}`);
+    if (!u) return { status: 404, body: { detail: "No console user" } };
+    if (m[3] && u.status === "DISABLED") return { status: 403, body: { detail: `${u.name}'s console access is disabled` } };
+    return { status: 200, body: u };
+  }
+  if (c.url.endsWith("/console-sign-in-policy") && c.method === "GET") return { status: 200, body: { sessionHours: 4, mfaRequired: true, emailDomain: null } };
+  return undefined;
+}
+
 function setup(respond: Responder = () => undefined) {
   const calls: Call[] = [];
   const lines: string[] = [];
+  const staff = directory();
   const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const call: Call = { url: String(url), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined };
-    calls.push(call);
-    const r = respond(call) ?? { status: 200, body: { ok: true } };
+    const known = directoryAnswer(staff, call);
+    if (!known) calls.push(call);
+    const r = known ?? respond(call) ?? { status: 200, body: { ok: true } };
     return new Response(r.body === undefined ? null : JSON.stringify(r.body), { status: r.status, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
   const audit = new AuditLog(() => NOW, (l) => lines.push(l));
   const app = buildApp({ config, fetch: fakeFetch, now: () => NOW, audit });
-  return { app, calls, lines };
+  return { app, calls, lines, staff };
 }
 
 async function signIn(app: ReturnType<typeof setup>["app"], bank: string, staff: string) {
@@ -44,7 +68,7 @@ test("staff sign in to one bank and the console shows who they are", async () =>
   assert.equal(me.statusCode, 200);
   assert.deepEqual(me.json(), {
     tenant: "aurora", tenantName: "Aurora Bank", staffId: "priya", name: "Priya Menon", title: "Digital products admin",
-    roles: ["branding", "rules", "suppliers"], platform: false,
+    roles: ["branding", "reports", "rules", "suppliers", "users"], platform: false,
   });
 });
 
@@ -236,4 +260,91 @@ test("bank staff cannot list banks or switch bank", async () => {
   assert.equal((await app.inject({ method: "POST", url: "/api/platform/enter", headers: writeHeaders(cookie), payload: { tenant: "meridian" } })).statusCode, 403);
   assert.equal((await app.inject({ method: "POST", url: "/api/platform/enter", headers: { cookie }, payload: { tenant: "meridian" } })).statusCode, 403);
   assert.equal((await app.inject({ url: "/auth/mock/platform-login?staff=priya" })).statusCode, 404);
+});
+
+// --- Users and rights ------------------------------------------------------------------------
+
+test("sign-in takes rights from tenant config, refuses disabled users and keeps the bank's session length", async () => {
+  const { app } = setup();
+  assert.equal((await app.inject({ url: "/auth/mock/login?bank=meridian&staff=omar" })).statusCode, 403);
+  assert.equal((await app.inject({ url: "/auth/mock/login?bank=meridian&staff=../x" })).statusCode, 404);
+  const res = await app.inject({ url: "/auth/mock/login?bank=aurora&staff=rahul" });
+  assert.equal(res.cookies.find((x) => x.name === "tp_staff")!.maxAge, 4 * 3600);
+});
+
+test("taking a right away or disabling a user takes effect at once", async () => {
+  const { app, staff } = setup();
+  const { cookie } = await signIn(app, "aurora", "rahul");
+  const theme = () => app.inject({ method: "PUT", url: "/api/theme", headers: writeHeaders(cookie), payload: { theme: "VIVID" } });
+  assert.equal((await theme()).statusCode, 200);
+  staff.get("aurora/rahul")!.roles = [];
+  assert.equal((await theme()).statusCode, 403);
+  staff.get("aurora/rahul")!.status = "DISABLED";
+  const me = await app.inject({ url: "/api/me", headers: { cookie } });
+  assert.equal(me.statusCode, 401);
+  assert.match(me.json().detail, /removed/);
+});
+
+test("user admins list, invite and change users; the platform team never counts as themselves", async () => {
+  const { app, calls } = setup((c) => (c.url.endsWith("/console-users") && c.method === "GET" ? { status: 200, body: [{ id: "priya" }] } : undefined));
+  const { cookie } = await signIn(app, "aurora", "priya");
+  assert.equal((await app.inject({ url: "/api/users", headers: { cookie } })).statusCode, 200);
+  await app.inject({ method: "POST", url: "/api/users", headers: writeHeaders(cookie),
+    payload: { name: "Ira Das", email: "ira@aurorabank.example", roles: ["reports", "admin"] } });
+  assert.deepEqual((calls.at(-1)!.body as { roles: string[] }).roles, ["REPORTS"], "unknown rights are dropped");
+  await app.inject({ method: "PUT", url: "/api/users/rahul", headers: writeHeaders(cookie), payload: { roles: ["branding"], status: "DISABLED" } });
+  assert.deepEqual(calls.at(-1)!.body, { roles: ["BRANDING"], status: "DISABLED", title: null, actorId: "priya" });
+  const trail = (await app.inject({ url: "/api/audit", headers: { cookie } })).json() as Array<{ action: string }>;
+  assert.deepEqual(trail.map((e) => e.action), ["user.disable", "user.invite"]);
+
+  const rahul = await signIn(app, "aurora", "rahul");
+  assert.equal((await app.inject({ url: "/api/users", headers: { cookie: rahul.cookie } })).statusCode, 403, "user list needs the users right");
+
+  const op = await app.inject({ url: "/auth/mock/platform-login?staff=arun" });
+  const entered = await app.inject({ method: "POST", url: "/api/platform/enter", headers: writeHeaders(cookieOf(op)), payload: { tenant: "aurora" } });
+  // The enter call needs the bank to exist; the default upstream answers 200.
+  await app.inject({ method: "PUT", url: "/api/users/priya", headers: writeHeaders(cookieOf(entered)), payload: { roles: [], status: "ACTIVE" } });
+  assert.equal((calls.at(-1)!.body as { actorId: string | null }).actorId, null);
+});
+
+// --- Reports ---------------------------------------------------------------------------------
+
+const reportUpstream: Responder = (c) => {
+  if (c.url.endsWith("/api/v1/tenants")) return { status: 200, body: [{ id: "aurora", status: "ACTIVE" }, { id: "meridian", status: "ACTIVE" }, { id: "old", status: "SUSPENDED" }] };
+  if (c.url.endsWith("/api/v1/suppliers")) return { status: 200, body: [{ id: "mock-skyline", circuit: "OPEN" }, { id: "mock-airhub", circuit: "CLOSED" }] };
+  return undefined;
+};
+
+test("supplier reports need the reports right and say they are demo data", async () => {
+  const { app } = setup(reportUpstream);
+  const rahul = await signIn(app, "aurora", "rahul");
+  assert.equal((await app.inject({ url: "/api/reports/suppliers", headers: { cookie: rahul.cookie } })).statusCode, 403);
+  const { cookie } = await signIn(app, "aurora", "priya");
+  const res = await app.inject({ url: "/api/reports/suppliers?days=7&product=FLIGHTS", headers: { cookie } });
+  assert.equal(res.statusCode, 200);
+  const r = res.json();
+  assert.equal(r.demoData, true);
+  assert.equal(r.period.days, 7);
+  assert.equal(r.daily.length, 7);
+  assert.ok(r.suppliers.every((s: { product: string }) => s.product === "FLIGHTS"));
+  assert.equal(r.destinations.length, 0);
+  assert.equal(r.sectors.length, 10);
+  assert.equal(r.suppliers.find((s: { id: string }) => s.id === "mock-skyline").healthNow, "OPEN");
+  // Supplier figures add up to the totals, and shares to about 100%.
+  const sum = r.suppliers.reduce((a: number, s: { bookings: number }) => a + s.bookings, 0);
+  assert.equal(sum, r.totals.bookings);
+  assert.ok(Math.abs(r.suppliers.reduce((a: number, s: { share: number }) => a + s.share, 0) - 100) < 0.5);
+  // The same question gives the same answer, so a demo is repeatable.
+  assert.deepEqual((await app.inject({ url: "/api/reports/suppliers?days=7&product=FLIGHTS", headers: { cookie } })).json(), r);
+});
+
+test("the platform team sees reports across active banks; bank staff cannot", async () => {
+  const { app } = setup(reportUpstream);
+  const { cookie } = await signIn(app, "aurora", "priya");
+  const aurora = (await app.inject({ url: "/api/reports/suppliers?days=30", headers: { cookie } })).json();
+  assert.equal((await app.inject({ url: "/api/platform/reports/suppliers", headers: { cookie } })).statusCode, 403);
+  const platform = await platformSignIn(app);
+  const all = (await app.inject({ url: "/api/platform/reports/suppliers?days=30", headers: { cookie: platform } })).json();
+  assert.ok(all.totals.bookings > aurora.totals.bookings);
+  assert.equal(all.destinations.length, 10);
 });

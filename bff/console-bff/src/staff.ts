@@ -1,13 +1,20 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * What a staff member may change. Everyone signed in may read their own bank's settings.
+ * What a staff member may do. Everyone signed in may read their own bank's settings.
  * - branding: theme, colours, fonts, logo, points name, home layout
  * - rules: search results policy (strategy, markups, promotions, guardrails)
  * - suppliers: switch suppliers on or off for the bank
+ * - users: add console users, change their rights, disable them, set the sign-in policy
+ * - reports: see supplier and sales reports, which include margins
+ * Rights are kept per user in tenant config (console users), set by the bank's own admins.
  */
-export type Role = "branding" | "rules" | "suppliers";
-export const ROLES: readonly Role[] = ["branding", "rules", "suppliers"];
+export type Role = "branding" | "rules" | "suppliers" | "users" | "reports";
+export const ROLES: readonly Role[] = ["branding", "rules", "suppliers", "users", "reports"];
+
+/** Tenant config stores roles in capitals. */
+export const toRoles = (upstream: unknown): Role[] =>
+  (Array.isArray(upstream) ? upstream : []).map((r) => String(r).toLowerCase()).filter((r): r is Role => (ROLES as readonly string[]).includes(r));
 
 /**
  * A signed-in staff member. Kept in a signed, HTTP-only cookie.
@@ -58,35 +65,7 @@ export interface DemoStaff {
   roles: Role[];
 }
 
-export interface DemoBank {
-  id: string;
-  displayName: string;
-  staff: DemoStaff[];
-}
-
-/** Fictional staff at the fictional demo banks. Each bank has an admin and one narrower role to show permissions. */
-export const DEMO_BANKS: DemoBank[] = [
-  {
-    id: "aurora", displayName: "Aurora Bank", staff: [
-      { id: "priya", name: "Priya Menon", title: "Digital products admin", roles: ["branding", "rules", "suppliers"] },
-      { id: "rahul", name: "Rahul Iyer", title: "Marketing", roles: ["branding"] },
-    ],
-  },
-  {
-    id: "meridian", displayName: "Meridian Bank", staff: [
-      { id: "neha", name: "Neha Kapoor", title: "Digital products admin", roles: ["branding", "rules", "suppliers"] },
-      { id: "karan", name: "Karan Shah", title: "Revenue manager", roles: ["rules", "suppliers"] },
-    ],
-  },
-  {
-    id: "saffron", displayName: "Saffron Finance", staff: [
-      { id: "farah", name: "Farah Qureshi", title: "Digital products admin", roles: ["branding", "rules", "suppliers"] },
-      { id: "dev", name: "Dev Malhotra", title: "Auditor (read only)", roles: [] },
-    ],
-  },
-];
-
 /** Fictional members of the platform's own operations team, who look after every bank. */
 export const PLATFORM_STAFF: DemoStaff[] = [
-  { id: "arun", name: "Arun Verma", title: "Platform operations", roles: ["branding", "rules", "suppliers"] },
+  { id: "arun", name: "Arun Verma", title: "Platform operations", roles: [...ROLES] },
 ];

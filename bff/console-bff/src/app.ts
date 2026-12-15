@@ -1,8 +1,9 @@
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { AuditLog } from "./audit.ts";
+import { type Product, supplierReport } from "./reports.ts";
 import type { Config } from "./config.ts";
-import { DEMO_BANKS, PLATFORM_STAFF, type Role, STAFF_COOKIE, STAFF_SESSION_SECONDS, type StaffSession, decodeStaff, encodeStaff } from "./staff.ts";
+import { PLATFORM_STAFF, type Role, ROLES, STAFF_COOKIE, STAFF_SESSION_SECONDS, type StaffSession, decodeStaff, encodeStaff, toRoles } from "./staff.ts";
 
 export interface Deps {
   config: Config;
@@ -25,6 +26,8 @@ interface Upstream { status: number; body: unknown }
  *    operator's session can change bank, through /api/platform/enter, which the bank's audit
  *    trail records.
  * 2. Every write needs the matching role and is written to the audit trail, accepted or not.
+ *    Bank staff's rights are re-read from tenant config on every write and on /api/me, so a
+ *    role taken away or a user disabled takes effect at once, not at the next sign-in.
  * 3. Upstream validation messages (for example a too-light brand colour) pass through to the
  *    console; upstream failures become a plain 502.
  */
@@ -78,12 +81,35 @@ export function buildApp(deps: Deps): FastifyInstance {
       path: "/", httpOnly: true, sameSite: "strict", secure: !config.mockIdp, maxAge: Math.max(0, session.exp - nowSeconds()),
     });
 
-  const withRole = (req: FastifyRequest, reply: FastifyReply, role: Role, action: string): StaffSession | null => {
-    const staff = staffOf(req, reply);
+  interface UpstreamUser { id: string; name: string; title: string | null; roles: string[]; status: string }
+
+  /**
+   * The staff member's current rights. Platform operators' rights come with their session; bank
+   * staff's are read from tenant config, and a disabled or removed user is signed out.
+   */
+  const fresh = async (staff: StaffSession, reply: FastifyReply): Promise<StaffSession | null> => {
+    if (staff.platform) return staff;
+    const up = await call(tenantConfig(staff, `/console-users/${encodeURIComponent(staff.staffId)}`));
+    if (up.status === 404 || (up.status === 200 && (up.body as UpstreamUser).status === "DISABLED")) {
+      reply.clearCookie(STAFF_COOKIE, { path: "/" });
+      reply.code(401).send({ detail: "Your console access has been removed. Ask your bank's console admin." });
+      return null;
+    }
+    if (up.status !== 200) {
+      reply.code(503).send({ detail: "Your rights could not be checked right now. Please try again." });
+      return null;
+    }
+    return { ...staff, roles: toRoles((up.body as UpstreamUser).roles) };
+  };
+
+  const withRole = async (req: FastifyRequest, reply: FastifyReply, role: Role, action: string): Promise<StaffSession | null> => {
+    const session = staffOf(req, reply);
+    if (!session) return null;
+    const staff = await fresh(session, reply);
     if (!staff) return null;
     if (!staff.roles.includes(role)) {
       audit.record(staff, action, `needs the ${role} role`, "rejected");
-      reply.code(403).send({ detail: `Your role does not allow changing ${role}. Ask your bank's console admin.` });
+      reply.code(403).send({ detail: `Your rights do not include ${role}. Ask your bank's console admin.` });
       return null;
     }
     return staff;
@@ -132,17 +158,38 @@ export function buildApp(deps: Deps): FastifyInstance {
 
   if (config.mockIdp) {
     // Stands in for each bank's workforce IdP during demos: pick a fictional staff member.
-    app.get("/auth/mock/staff", async () =>
-      DEMO_BANKS.map((b) => ({ id: b.id, displayName: b.displayName, staff: b.staff.map(({ id, name, title }) => ({ id, name, title })) })),
-    );
+    // Lists each bank's console users who may sign in (not disabled), from tenant config.
+    app.get("/auth/mock/staff", async (_req, reply) => {
+      const banks = await call(`${config.tenantConfigUrl}/api/v1/tenants`);
+      if (banks.status !== 200 || !Array.isArray(banks.body)) return reply.code(502).send({ detail: "Staff sign-in is unavailable right now." });
+      return Promise.all((banks.body as Array<{ id: string; displayName: string; status: string }>).filter((b) => b.status === "ACTIVE").map(async (b) => {
+        const users = await call(`${config.tenantConfigUrl}/api/v1/tenants/${encodeURIComponent(b.id)}/console-users`);
+        const list = users.status === 200 && Array.isArray(users.body) ? (users.body as UpstreamUser[]) : [];
+        return {
+          id: b.id, displayName: b.displayName,
+          staff: list.filter((u) => u.status !== "DISABLED").map((u) => ({ id: u.id, name: u.name, title: u.title ?? "", invited: u.status === "INVITED" })),
+        };
+      }));
+    });
 
     app.get<{ Querystring: { bank?: string; staff?: string } }>("/auth/mock/login", async (req, reply) => {
-      const bank = DEMO_BANKS.find((b) => b.id === req.query.bank);
-      const person = bank?.staff.find((s) => s.id === req.query.staff);
-      if (!bank || !person) return reply.code(404).send({ detail: "Unknown demo bank or staff member" });
+      const bank = req.query.bank ?? "";
+      const staff = req.query.staff ?? "";
+      if (!/^[a-z][a-z0-9-]{1,31}$/.test(bank) || !/^[a-z0-9-]{1,40}$/.test(staff)) {
+        return reply.code(404).send({ detail: "Unknown demo bank or staff member" });
+      }
+      // The bank's IdP has authenticated the person; tenant config says whether they may use the console.
+      const base = `${config.tenantConfigUrl}/api/v1/tenants/${bank}`;
+      const signedIn = await call(`${base}/console-users/${staff}/sign-in`, { method: "POST" });
+      if (signedIn.status === 404) return reply.code(404).send({ detail: "Unknown demo bank or staff member" });
+      if (signedIn.status === 403) return reply.code(403).send({ detail: (signedIn.body as { detail?: string } | null)?.detail ?? "Console access is disabled." });
+      if (signedIn.status !== 200) return reply.code(502).send({ detail: "Sign-in is unavailable right now." });
+      const user = signedIn.body as UpstreamUser;
+      const policy = await call(`${base}/console-sign-in-policy`);
+      const hours = policy.status === 200 ? Number((policy.body as { sessionHours?: number }).sessionHours) || 8 : 8;
       setSession(reply, {
-        tenant: bank.id, staffId: person.id, name: person.name, title: person.title, roles: person.roles,
-        exp: nowSeconds() + STAFF_SESSION_SECONDS,
+        tenant: bank, staffId: user.id, name: user.name, title: user.title ?? "", roles: toRoles(user.roles),
+        exp: nowSeconds() + Math.min(hours * 3600, STAFF_SESSION_SECONDS * 1.5),
       });
       return reply.redirect(config.appUrl);
     });
@@ -169,8 +216,10 @@ export function buildApp(deps: Deps): FastifyInstance {
   app.get("/api/me", async (req, reply) => {
     const s = sessionOf(req, reply);
     if (!s) return reply;
-    const me = { staffId: s.staffId, name: s.name, title: s.title, roles: s.roles, platform: s.platform === true };
-    if (!s.tenant) return { ...me, tenant: "", tenantName: "" };
+    if (!s.tenant) return { staffId: s.staffId, name: s.name, title: s.title, roles: s.roles, platform: s.platform === true, tenant: "", tenantName: "" };
+    const current = await fresh(s, reply);
+    if (!current) return reply;
+    const me = { staffId: current.staffId, name: current.name, title: current.title, roles: current.roles, platform: current.platform === true };
     const tenant = await call(tenantConfig(s));
     const displayName = (tenant.body as { displayName?: string } | null)?.displayName ?? s.tenant;
     return { ...me, tenant: s.tenant, tenantName: displayName };
@@ -266,7 +315,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   }
 
   app.put<{ Body: BrandingBody }>("/api/branding", async (req, reply) => {
-    const s = withRole(req, reply, "branding", "branding.update");
+    const s = await withRole(req, reply, "branding", "branding.update");
     if (!s) return reply;
     const b = req.body ?? {};
     const body = {
@@ -281,7 +330,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   });
 
   app.put<{ Body: { theme?: string; applyPresetLayout?: boolean } }>("/api/theme", async (req, reply) => {
-    const s = withRole(req, reply, "branding", "theme.switch");
+    const s = await withRole(req, reply, "branding", "theme.switch");
     if (!s) return reply;
     const body = { theme: req.body?.theme, applyPresetLayout: req.body?.applyPresetLayout === true };
     const detail = `theme ${body.theme}${body.applyPresetLayout ? " with its starting layout" : ""}`;
@@ -296,7 +345,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   });
 
   app.post<{ Body: { widgets?: string[]; note?: string; activate?: boolean } }>("/api/layouts", async (req, reply) => {
-    const s = withRole(req, reply, "branding", "layout.save");
+    const s = await withRole(req, reply, "branding", "layout.save");
     if (!s) return reply;
     const widgets = Array.isArray(req.body?.widgets) ? req.body.widgets : [];
     const activate = req.body?.activate !== false;
@@ -307,7 +356,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   });
 
   app.post<{ Params: { version: string } }>("/api/layouts/:version/activate", async (req, reply) => {
-    const s = withRole(req, reply, "branding", "layout.activate");
+    const s = await withRole(req, reply, "branding", "layout.activate");
     if (!s) return reply;
     const version = Number(req.params.version);
     if (!Number.isInteger(version) || version < 1) return reply.code(400).send({ detail: "Unknown layout version" });
@@ -326,7 +375,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   interface PolicyBody { strategy?: string; markupRules?: unknown[]; promotions?: unknown[] }
 
   app.put<{ Body: PolicyBody }>("/api/srp/policy", async (req, reply) => {
-    const s = withRole(req, reply, "rules", "rules.publish");
+    const s = await withRole(req, reply, "rules", "rules.publish");
     if (!s) return reply;
     const p = req.body ?? {};
     const detail = `strategy ${p.strategy}, ${p.markupRules?.length ?? 0} markup rules, ${p.promotions?.length ?? 0} promotions`;
@@ -336,7 +385,7 @@ export function buildApp(deps: Deps): FastifyInstance {
 
   app.post<{ Body: { policy?: unknown; search?: unknown; customer?: unknown } }>("/api/srp/simulate", async (req, reply) => {
     // Simulation changes nothing, but it shows margins, so it needs the rules role.
-    const s = withRole(req, reply, "rules", "rules.simulate");
+    const s = await withRole(req, reply, "rules", "rules.simulate");
     if (!s) return reply;
     const body = { policy: req.body?.policy, search: req.body?.search, customer: req.body?.customer ?? null };
     return relay(reply, await call(srp(s, "/simulate"), { method: "POST", body }), "Simulation is unavailable right now.");
@@ -360,7 +409,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   });
 
   app.put<{ Params: { id: string }; Body: { enabled?: boolean } }>("/api/suppliers/:id", async (req, reply) => {
-    const s = withRole(req, reply, "suppliers", "supplier.switch");
+    const s = await withRole(req, reply, "suppliers", "supplier.switch");
     if (!s) return reply;
     if (!SUPPLIER_ID.test(req.params.id) || typeof req.body?.enabled !== "boolean") {
       return reply.code(400).send({ detail: "Choose a supplier and on or off." });
@@ -370,6 +419,89 @@ export function buildApp(deps: Deps): FastifyInstance {
     return write(reply, s, "supplier.switch", `${id} switched ${enabled ? "on" : "off"}`,
       await call(gateway(`/tenants/${encodeURIComponent(s.tenant)}/suppliers/${id}`), { method: "PUT", body: { enabled } }),
       "The supplier could not be switched right now.");
+  });
+
+  // --- Reports ---------------------------------------------------------------------------
+
+  interface ReportParams { days?: string; product?: string }
+  const reportQuery = (q: ReportParams) => ({
+    days: Number(q.days ?? 30),
+    product: (["FLIGHTS", "HOTELS"].includes(q.product ?? "") ? q.product : "ALL") as Product | "ALL",
+  });
+  /** Live circuit state per supplier, so the report can say how each is doing right now. */
+  const healthNow = async (): Promise<Record<string, string>> => {
+    const up = await call(gateway("/suppliers"));
+    return Object.fromEntries((Array.isArray(up.body) ? up.body as Array<{ id: string; circuit: string }> : []).map((s) => [s.id, s.circuit]));
+  };
+
+  app.get<{ Querystring: ReportParams }>("/api/reports/suppliers", async (req, reply) => {
+    // Reports show margins, so they need the reports right.
+    const s = await withRole(req, reply, "reports", "reports.view");
+    if (!s) return reply;
+    return supplierReport({ tenants: [s.tenant], ...reportQuery(req.query), now: deps.now(), health: await healthNow() });
+  });
+
+  app.get<{ Querystring: ReportParams }>("/api/platform/reports/suppliers", async (req, reply) => {
+    const s = platformOf(req, reply);
+    if (!s) return reply;
+    const list = await call(`${config.tenantConfigUrl}/api/v1/tenants`);
+    if (list.status !== 200 || !Array.isArray(list.body)) return relay(reply, list, "Reports are unavailable right now.");
+    const tenants = (list.body as Array<{ id: string; status: string }>).filter((t) => t.status === "ACTIVE").map((t) => t.id);
+    return supplierReport({ tenants, ...reportQuery(req.query), now: deps.now(), health: await healthNow() });
+  });
+
+  // --- Users and rights -------------------------------------------------------------------
+
+  const USER_ID = /^[a-z0-9-]{1,40}$/;
+  const upperRoles = (roles: unknown) =>
+    (Array.isArray(roles) ? roles : []).map((r) => String(r).toLowerCase()).filter((r) => (ROLES as readonly string[]).includes(r)).map((r) => r.toUpperCase());
+
+  app.get("/api/users", async (req, reply) => {
+    const s = await withRole(req, reply, "users", "users.view");
+    if (!s) return reply;
+    return relay(reply, await call(tenantConfig(s, "/console-users")), "Users are unavailable right now.");
+  });
+
+  interface InviteBody { name?: string; email?: string; title?: string; roles?: string[] }
+
+  app.post<{ Body: InviteBody }>("/api/users", async (req, reply) => {
+    const s = await withRole(req, reply, "users", "user.invite");
+    if (!s) return reply;
+    const b = req.body ?? {};
+    const body = { name: b.name, email: b.email, title: b.title ?? null, roles: upperRoles(b.roles) };
+    return write(reply, s, "user.invite", `${b.name} <${b.email}> with ${body.roles.join(", ").toLowerCase() || "read only"}`,
+      await call(tenantConfig(s, "/console-users"), { method: "POST", body }), "The user could not be added right now.");
+  });
+
+  interface UpdateBody { roles?: string[]; status?: string; title?: string }
+
+  app.put<{ Params: { id: string }; Body: UpdateBody }>("/api/users/:id", async (req, reply) => {
+    const s = await withRole(req, reply, "users", "user.update");
+    if (!s) return reply;
+    if (!USER_ID.test(req.params.id) || !["ACTIVE", "DISABLED", "INVITED"].includes(req.body?.status ?? "")) {
+      return reply.code(400).send({ detail: "Choose a user, their rights and a status." });
+    }
+    const body = { roles: upperRoles(req.body?.roles), status: req.body!.status as string, title: req.body?.title ?? null,
+      // The platform team never counts as "themselves" in the bank's user list.
+      actorId: s.platform ? null : s.staffId };
+    const detail = `${req.params.id}: ${body.status.toLowerCase()}, rights ${body.roles.join(", ").toLowerCase() || "read only"}`;
+    return write(reply, s, body.status === "DISABLED" ? "user.disable" : "user.update", detail,
+      await call(tenantConfig(s, `/console-users/${req.params.id}`), { method: "PUT", body }), "The user could not be changed right now.");
+  });
+
+  app.get("/api/sign-in-policy", async (req, reply) => {
+    const s = await withRole(req, reply, "users", "policy.view");
+    if (!s) return reply;
+    return relay(reply, await call(tenantConfig(s, "/console-sign-in-policy")), "Sign-in settings are unavailable right now.");
+  });
+
+  app.put<{ Body: { sessionHours?: number; mfaRequired?: boolean; emailDomain?: string | null } }>("/api/sign-in-policy", async (req, reply) => {
+    const s = await withRole(req, reply, "users", "policy.update");
+    if (!s) return reply;
+    const body = { sessionHours: req.body?.sessionHours, mfaRequired: req.body?.mfaRequired, emailDomain: req.body?.emailDomain || null };
+    const detail = `sessions ${body.sessionHours}h, multi-factor ${body.mfaRequired ? "required" : "not required"}, email domain ${body.emailDomain ?? "any"}`;
+    return write(reply, s, "policy.update", detail, await call(tenantConfig(s, "/console-sign-in-policy"), { method: "PUT", body }),
+      "Sign-in settings could not be saved right now.");
   });
 
   app.get("/healthz", async () => ({ status: "UP" }));
