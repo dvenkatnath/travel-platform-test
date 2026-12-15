@@ -20,3 +20,14 @@ pnpm --filter @tp/console-bff test
 Demo staff: Aurora Bank `priya` (admin) and `rahul` (marketing: branding only); Meridian Bank `neha` (admin) and `karan` (revenue: rules and suppliers); Saffron Finance `farah` (admin) and `dev` (read only).
 
 Writes need the header `x-tp-console: 1`. Environment: `PORT`, `TENANT_CONFIG_URL`, `SRP_URL`, `SUPPLIER_GATEWAY_URL`, `SESSION_SECRET`, `APP_URL`, `MOCK_IDP`. Local defaults are for development only.
+
+## Platform team: all banks
+
+Platform operators (our own operations team; demo: Arun Verma at `/auth/mock/platform-login?staff=arun`)
+sign in without a bank. `GET /api/platform/tenants` lists every bank with its theme, points style,
+layout version, suppliers on, search strategy and last console change. `POST /api/platform/enter`
+`{ "tenant": "meridian" }` re-issues the session for that bank (it must exist in tenant config) and
+writes `platform.enter` to that bank's audit trail; `POST /api/platform/exit` goes back to all banks.
+Inside a bank, the operator uses the same pages and rules as bank staff, and every change shows in
+the bank's Recent changes as "Name (platform team)". Bank staff get 403 on all platform routes;
+bank pages answer 409 until an operator has chosen a bank.

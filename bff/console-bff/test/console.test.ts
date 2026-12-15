@@ -44,7 +44,7 @@ test("staff sign in to one bank and the console shows who they are", async () =>
   assert.equal(me.statusCode, 200);
   assert.deepEqual(me.json(), {
     tenant: "aurora", tenantName: "Aurora Bank", staffId: "priya", name: "Priya Menon", title: "Digital products admin",
-    roles: ["branding", "rules", "suppliers"],
+    roles: ["branding", "rules", "suppliers"], platform: false,
   });
 });
 
@@ -159,4 +159,81 @@ test("suppliers merge the bank's switches with deployment details", async () => 
 test("mock staff sign-in can be switched off", async () => {
   const app = buildApp({ config: { ...config, mockIdp: false }, fetch: globalThis.fetch, now: () => NOW });
   assert.equal((await app.inject({ url: "/auth/mock/login?bank=aurora&staff=priya" })).statusCode, 404);
+});
+
+// --- Platform team ---------------------------------------------------------------------------
+
+const BANKS = [
+  { id: "aurora", displayName: "Aurora Bank", status: "ACTIVE" },
+  { id: "meridian", displayName: "Meridian Bank", status: "ACTIVE" },
+];
+
+const platformUpstream: Responder = (c) => {
+  if (c.url.endsWith("/api/v1/tenants")) return { status: 200, body: BANKS };
+  const bank = BANKS.find((b) => c.url.endsWith(`/tenants/${b.id}`));
+  if (bank) return { status: 200, body: bank };
+  if (c.url.endsWith("/tenants/nobank")) return { status: 404, body: { detail: "No tenant" } };
+  if (c.url.endsWith("/experience")) {
+    return { status: 200, body: { branding: { theme: "CLASSIC", primaryColor: "#0F6B53", accentColor: "#7FD1B0", pointsName: "Miles",
+      pointsDisplay: { mode: "EARN", earnPercent: "3" } }, layout: { version: 2, widgets: ["SEARCH", "OFFER"] } } };
+  }
+  if (c.url.includes("/suppliers")) return { status: 200, body: [{ enabled: true }, { enabled: false }, { enabled: true }] };
+  if (c.url.endsWith("/srp/policy")) return c.url.includes("/meridian/") ? { status: 503 } : { status: 200, body: { strategy: "BALANCED" } };
+  return undefined;
+};
+
+async function platformSignIn(app: ReturnType<typeof setup>["app"]) {
+  const res = await app.inject({ url: "/auth/mock/platform-login?staff=arun" });
+  assert.equal(res.statusCode, 302);
+  return `tp_staff=${res.cookies.find((x) => x.name === "tp_staff")!.value}`;
+}
+
+const cookieOf = (res: { cookies: Array<{ name: string; value: string }> }) => `tp_staff=${res.cookies.find((x) => x.name === "tp_staff")!.value}`;
+
+test("a platform operator starts on all banks, with a summary of each", async () => {
+  const { app } = setup(platformUpstream);
+  const cookie = await platformSignIn(app);
+  const me = (await app.inject({ url: "/api/me", headers: { cookie } })).json();
+  assert.equal(me.platform, true);
+  assert.equal(me.tenant, "");
+  // Bank pages need a bank first.
+  assert.equal((await app.inject({ url: "/api/experience", headers: { cookie } })).statusCode, 409);
+  const res = await app.inject({ url: "/api/platform/tenants", headers: { cookie } });
+  assert.equal(res.statusCode, 200);
+  const rows = res.json();
+  assert.deepEqual(rows.map((r: { id: string }) => r.id), ["aurora", "meridian"]);
+  assert.deepEqual(rows[0].suppliers, { enabled: 2, total: 3 });
+  assert.equal(rows[0].strategy, "BALANCED");
+  assert.equal(rows[0].branding.pointsDisplay, "EARN");
+  assert.equal(rows[0].layout.widgets, 2);
+  // One part down shows as missing, not as a failed page.
+  assert.equal(rows[1].strategy, null);
+});
+
+test("a platform operator opens a bank, which that bank's audit trail records, and goes back", async () => {
+  const { app, calls } = setup(platformUpstream);
+  const cookie = await platformSignIn(app);
+  assert.equal((await app.inject({ method: "POST", url: "/api/platform/enter", headers: writeHeaders(cookie), payload: { tenant: "nobank" } })).statusCode, 404);
+  assert.equal((await app.inject({ method: "POST", url: "/api/platform/enter", headers: writeHeaders(cookie), payload: { tenant: "../x" } })).statusCode, 400);
+  const entered = await app.inject({ method: "POST", url: "/api/platform/enter", headers: writeHeaders(cookie), payload: { tenant: "meridian" } });
+  assert.equal(entered.statusCode, 200);
+  const inBank = cookieOf(entered);
+  assert.equal((await app.inject({ url: "/api/me", headers: { cookie: inBank } })).json().tenantName, "Meridian Bank");
+  await app.inject({ method: "PUT", url: "/api/suppliers/kestrel", headers: writeHeaders(inBank), payload: { enabled: false } });
+  assert.match(calls.at(-1)!.url, /\/tenants\/meridian\/suppliers\/kestrel$/);
+  const trail = (await app.inject({ url: "/api/audit", headers: { cookie: inBank } })).json();
+  assert.deepEqual(trail.map((e: { action: string }) => e.action), ["supplier.switch", "platform.enter"]);
+  assert.equal(trail[0].staffName, "Arun Verma (platform team)");
+  const left = await app.inject({ method: "POST", url: "/api/platform/exit", headers: { cookie: inBank, [CSRF_HEADER]: "1" } });
+  assert.equal(left.statusCode, 200);
+  assert.equal((await app.inject({ url: "/api/me", headers: { cookie: cookieOf(left) } })).json().tenant, "");
+});
+
+test("bank staff cannot list banks or switch bank", async () => {
+  const { app } = setup(platformUpstream);
+  const { cookie } = await signIn(app, "aurora", "priya");
+  assert.equal((await app.inject({ url: "/api/platform/tenants", headers: { cookie } })).statusCode, 403);
+  assert.equal((await app.inject({ method: "POST", url: "/api/platform/enter", headers: writeHeaders(cookie), payload: { tenant: "meridian" } })).statusCode, 403);
+  assert.equal((await app.inject({ method: "POST", url: "/api/platform/enter", headers: { cookie }, payload: { tenant: "meridian" } })).statusCode, 403);
+  assert.equal((await app.inject({ url: "/auth/mock/platform-login?staff=priya" })).statusCode, 404);
 });

@@ -34,6 +34,64 @@ describe("sign-in and shell", () => {
   });
 });
 
+describe("platform team", () => {
+  const platformMe = (tenant = "", tenantName = "") => ({ ...me(), tenant, tenantName, staffId: "arun", name: "Arun Verma", title: "Platform operations", platform: true });
+  const tenants = () => [
+    { id: "aurora", displayName: "Aurora Bank", status: "ACTIVE",
+      branding: { theme: "PREMIUM", primaryColor: "#1E3A8A", accentColor: "#D4B57A", logoUrl: null, pointsName: "Aurora Points", pointsDisplay: "OFF_FARE", earnPercent: "2" },
+      layout: { version: 2, widgets: 5 }, suppliers: { enabled: 3, total: 3 }, strategy: "BALANCED",
+      lastChange: { at: "2026-12-15T09:00:00Z", staffName: "Priya Menon", action: "branding.update" } },
+    { id: "meridian", displayName: "Meridian Bank", status: "ACTIVE",
+      branding: { theme: "CLASSIC", primaryColor: "#0F6B53", accentColor: "#7FD1B0", logoUrl: null, pointsName: "Meridian Miles", pointsDisplay: "EARN", earnPercent: "3" },
+      layout: { version: 2, widgets: 5 }, suppliers: null, strategy: "MARGIN_FIRST", lastChange: null },
+  ];
+
+  it("lists every bank with what it runs, and opens the chosen one", async () => {
+    let current = platformMe();
+    const seen = mockFetch({
+      "GET /api/me": () => ({ body: current }),
+      "GET /api/platform/tenants": () => ({ body: tenants() }),
+      "POST /api/platform/enter": (b) => { current = platformMe("meridian", "Meridian Bank"); return { body: { tenant: (b as { tenant: string }).tenant, tenantName: "Meridian Bank" } }; },
+      "GET /api/experience": () => ({ body: experience() }),
+    });
+    render(<App />);
+    const meridian = await screen.findByRole("region", { name: "Meridian Bank" });
+    expect(within(meridian).getByText("Meridian Miles · shown as earned (3%)")).toBeTruthy();
+    expect(within(meridian).getByText("Best margin")).toBeTruthy();
+    expect(within(meridian).getByText("Unavailable")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Aurora Bank" })).getByText(/Priya Menon/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("Name or id"), { target: { value: "merid" } });
+    expect(screen.queryByRole("region", { name: "Aurora Bank" })).toBeNull();
+    fireEvent.click(within(meridian).getByRole("button", { name: "Manage Meridian Bank" }));
+    expect((await screen.findByRole("status")).textContent).toContain("You are managing Meridian Bank as the platform team");
+    expect(seen.find((s) => s.url === "/api/platform/enter")?.body).toEqual({ tenant: "meridian" });
+    expect(screen.getByTestId("tenant").textContent).toBe("Tenant: Meridian Bank");
+  });
+
+  it("goes back to all banks from inside a bank", async () => {
+    let current = platformMe("aurora", "Aurora Bank");
+    mockFetch({
+      "GET /api/me": () => ({ body: current }),
+      "GET /api/experience": () => ({ body: experience() }),
+      "POST /api/platform/exit": () => { current = platformMe(); return { body: { ok: true } }; },
+      "GET /api/platform/tenants": () => ({ body: tenants() }),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Back to all banks" }));
+    expect(await screen.findByRole("heading", { name: "All banks" })).toBeTruthy();
+  });
+
+  it("offers the platform team on the demo sign-in", async () => {
+    mockFetch({
+      "GET /api/me": () => ({ status: 401, body: { detail: "Please sign in" } }),
+      "GET /auth/mock/staff": () => ({ body: [] }),
+      "GET /auth/mock/platform-staff": () => ({ body: [{ id: "arun", name: "Arun Verma", title: "Platform operations" }] }),
+    });
+    render(<App />);
+    expect((await screen.findByRole("link", { name: /Arun Verma/ })).getAttribute("href")).toBe("/auth/mock/platform-login?staff=arun");
+  });
+});
+
 describe("theme and branding", () => {
   it("blocks a primary colour too light for white text", async () => {
     mockFetch({ "GET /api/experience": () => ({ body: experience() }) });

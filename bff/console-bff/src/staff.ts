@@ -9,13 +9,21 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export type Role = "branding" | "rules" | "suppliers";
 export const ROLES: readonly Role[] = ["branding", "rules", "suppliers"];
 
-/** A signed-in bank staff member. Kept in a signed, HTTP-only cookie; the tenant is fixed at sign-in. */
+/**
+ * A signed-in staff member. Kept in a signed, HTTP-only cookie.
+ * Bank staff: the tenant is fixed at sign-in. Platform operators (our own operations team):
+ * the tenant is empty until they choose a bank on the All banks screen, and changes only
+ * through that screen, which is audited in the bank's own trail.
+ */
 export interface StaffSession {
+  /** The bank being managed; empty for a platform operator who has not chosen one. */
   tenant: string;
   staffId: string;
   name: string;
   title: string;
   roles: Role[];
+  /** True for platform operators, who may switch between banks. */
+  platform?: boolean;
   /** Expiry, seconds since epoch. */
   exp: number;
 }
@@ -76,4 +84,9 @@ export const DEMO_BANKS: DemoBank[] = [
       { id: "dev", name: "Dev Malhotra", title: "Auditor (read only)", roles: [] },
     ],
   },
+];
+
+/** Fictional members of the platform's own operations team, who look after every bank. */
+export const PLATFORM_STAFF: DemoStaff[] = [
+  { id: "arun", name: "Arun Verma", title: "Platform operations", roles: ["branding", "rules", "suppliers"] },
 ];

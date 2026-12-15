@@ -2,7 +2,7 @@ import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { AuditLog } from "./audit.ts";
 import type { Config } from "./config.ts";
-import { DEMO_BANKS, type Role, STAFF_COOKIE, STAFF_SESSION_SECONDS, type StaffSession, decodeStaff, encodeStaff } from "./staff.ts";
+import { DEMO_BANKS, PLATFORM_STAFF, type Role, STAFF_COOKIE, STAFF_SESSION_SECONDS, type StaffSession, decodeStaff, encodeStaff } from "./staff.ts";
 
 export interface Deps {
   config: Config;
@@ -21,7 +21,9 @@ interface Upstream { status: number; body: unknown }
 /**
  * The bank console BFF. Rules that hold everywhere:
  * 1. The tenant comes only from the signed staff session, never from the URL or body, so a
- *    staff member of one bank cannot read or change another bank's settings.
+ *    staff member of one bank cannot read or change another bank's settings. Only a platform
+ *    operator's session can change bank, through /api/platform/enter, which the bank's audit
+ *    trail records.
  * 2. Every write needs the matching role and is written to the audit trail, accepted or not.
  * 3. Upstream validation messages (for example a too-light brand colour) pass through to the
  *    console; upstream failures become a plain 502.
@@ -42,7 +44,8 @@ export function buildApp(deps: Deps): FastifyInstance {
     }
   });
 
-  const staffOf = (req: FastifyRequest, reply: FastifyReply): StaffSession | null => {
+  /** Anyone signed in, with or without a bank chosen. */
+  const sessionOf = (req: FastifyRequest, reply: FastifyReply): StaffSession | null => {
     const staff = decodeStaff(req.cookies[STAFF_COOKIE], config.sessionSecret, nowSeconds());
     if (!staff) {
       reply.code(401).send({ detail: "Please sign in to the console." });
@@ -50,6 +53,30 @@ export function buildApp(deps: Deps): FastifyInstance {
     }
     return staff;
   };
+
+  /** Someone working on one bank: its staff, or a platform operator who chose it. */
+  const staffOf = (req: FastifyRequest, reply: FastifyReply): StaffSession | null => {
+    const staff = sessionOf(req, reply);
+    if (staff && !staff.tenant) {
+      reply.code(409).send({ detail: "Choose a bank on the All banks screen first." });
+      return null;
+    }
+    return staff;
+  };
+
+  const platformOf = (req: FastifyRequest, reply: FastifyReply): StaffSession | null => {
+    const staff = sessionOf(req, reply);
+    if (staff && !staff.platform) {
+      reply.code(403).send({ detail: "Only the platform team can see every bank." });
+      return null;
+    }
+    return staff;
+  };
+
+  const setSession = (reply: FastifyReply, session: StaffSession) =>
+    reply.setCookie(STAFF_COOKIE, encodeStaff(session, config.sessionSecret), {
+      path: "/", httpOnly: true, sameSite: "strict", secure: !config.mockIdp, maxAge: Math.max(0, session.exp - nowSeconds()),
+    });
 
   const withRole = (req: FastifyRequest, reply: FastifyReply, role: Role, action: string): StaffSession | null => {
     const staff = staffOf(req, reply);
@@ -113,12 +140,22 @@ export function buildApp(deps: Deps): FastifyInstance {
       const bank = DEMO_BANKS.find((b) => b.id === req.query.bank);
       const person = bank?.staff.find((s) => s.id === req.query.staff);
       if (!bank || !person) return reply.code(404).send({ detail: "Unknown demo bank or staff member" });
-      const session: StaffSession = {
+      setSession(reply, {
         tenant: bank.id, staffId: person.id, name: person.name, title: person.title, roles: person.roles,
         exp: nowSeconds() + STAFF_SESSION_SECONDS,
-      };
-      reply.setCookie(STAFF_COOKIE, encodeStaff(session, config.sessionSecret), {
-        path: "/", httpOnly: true, sameSite: "strict", secure: !config.mockIdp, maxAge: STAFF_SESSION_SECONDS,
+      });
+      return reply.redirect(config.appUrl);
+    });
+
+    // Stands in for the platform team's own IdP: operators start on the All banks screen.
+    app.get("/auth/mock/platform-staff", async () => PLATFORM_STAFF.map(({ id, name, title }) => ({ id, name, title })));
+
+    app.get<{ Querystring: { staff?: string } }>("/auth/mock/platform-login", async (req, reply) => {
+      const person = PLATFORM_STAFF.find((s) => s.id === req.query.staff);
+      if (!person) return reply.code(404).send({ detail: "Unknown platform staff member" });
+      setSession(reply, {
+        tenant: "", staffId: person.id, name: person.name, title: person.title, roles: person.roles, platform: true,
+        exp: nowSeconds() + STAFF_SESSION_SECONDS,
       });
       return reply.redirect(config.appUrl);
     });
@@ -130,11 +167,76 @@ export function buildApp(deps: Deps): FastifyInstance {
   });
 
   app.get("/api/me", async (req, reply) => {
-    const s = staffOf(req, reply);
+    const s = sessionOf(req, reply);
     if (!s) return reply;
+    const me = { staffId: s.staffId, name: s.name, title: s.title, roles: s.roles, platform: s.platform === true };
+    if (!s.tenant) return { ...me, tenant: "", tenantName: "" };
     const tenant = await call(tenantConfig(s));
     const displayName = (tenant.body as { displayName?: string } | null)?.displayName ?? s.tenant;
-    return { tenant: s.tenant, tenantName: displayName, staffId: s.staffId, name: s.name, title: s.title, roles: s.roles };
+    return { ...me, tenant: s.tenant, tenantName: displayName };
+  });
+
+  // --- Platform team: every bank ------------------------------------------------------------
+
+  interface TenantRow { id: string; displayName: string; status: string }
+  interface ExperienceBody {
+    branding?: { theme?: string; primaryColor?: string; accentColor?: string; logoUrl?: string | null; pointsName?: string;
+      pointsDisplay?: { mode?: string; earnPercent?: string } };
+    layout?: { version?: number; widgets?: string[] };
+  }
+
+  /** One row per bank: who it is, how it looks, and what it runs. A missing part shows as null, not an error. */
+  app.get("/api/platform/tenants", async (req, reply) => {
+    const s = platformOf(req, reply);
+    if (!s) return reply;
+    const list = await call(`${config.tenantConfigUrl}/api/v1/tenants`);
+    if (list.status !== 200 || !Array.isArray(list.body)) return relay(reply, list, "The list of banks is unavailable right now.");
+    return Promise.all((list.body as TenantRow[]).map(async (t) => {
+      const id = encodeURIComponent(t.id);
+      const [exp, sup, pol] = await Promise.all([
+        call(`${config.tenantConfigUrl}/api/v1/tenants/${id}/experience`),
+        call(gateway(`/tenants/${id}/suppliers`)),
+        call(`${config.srpUrl}/api/v1/tenants/${id}/srp/policy`),
+      ]);
+      const e = exp.status === 200 ? (exp.body as ExperienceBody) : null;
+      const suppliers = sup.status === 200 && Array.isArray(sup.body) ? (sup.body as Array<{ enabled: boolean }>) : null;
+      const last = audit.recent(t.id)[0] ?? null;
+      return {
+        id: t.id, displayName: t.displayName, status: t.status,
+        branding: e?.branding ? {
+          theme: e.branding.theme, primaryColor: e.branding.primaryColor, accentColor: e.branding.accentColor,
+          logoUrl: e.branding.logoUrl ?? null, pointsName: e.branding.pointsName,
+          pointsDisplay: e.branding.pointsDisplay?.mode ?? "OFF_FARE", earnPercent: e.branding.pointsDisplay?.earnPercent ?? null,
+        } : null,
+        layout: e?.layout ? { version: e.layout.version, widgets: e.layout.widgets?.length ?? 0 } : null,
+        suppliers: suppliers ? { enabled: suppliers.filter((x) => x.enabled).length, total: suppliers.length } : null,
+        strategy: pol.status === 200 ? (pol.body as { strategy?: string } | null)?.strategy ?? null : null,
+        lastChange: last ? { at: last.at, staffName: last.staffName, action: last.action } : null,
+      };
+    }));
+  });
+
+  /** A platform operator opens one bank's console. The bank's audit trail records it. */
+  app.post<{ Body: { tenant?: string } }>("/api/platform/enter", async (req, reply) => {
+    const s = platformOf(req, reply);
+    if (!s) return reply;
+    const tenant = req.body?.tenant ?? "";
+    if (!/^[a-z][a-z0-9-]{1,31}$/.test(tenant)) return reply.code(400).send({ detail: "Choose a bank." });
+    const found = await call(`${config.tenantConfigUrl}/api/v1/tenants/${encodeURIComponent(tenant)}`);
+    if (found.status === 404) return reply.code(404).send({ detail: "No such bank." });
+    if (found.status !== 200) return reply.code(502).send({ detail: "The bank could not be opened right now." });
+    const next: StaffSession = { ...s, tenant };
+    setSession(reply, next);
+    audit.record(next, "platform.enter", "opened this bank's console", "ok");
+    return { tenant, tenantName: (found.body as { displayName?: string } | null)?.displayName ?? tenant };
+  });
+
+  app.post("/api/platform/exit", async (req, reply) => {
+    const s = platformOf(req, reply);
+    if (!s) return reply;
+    if (s.tenant) audit.record(s, "platform.exit", "left this bank's console", "ok");
+    setSession(reply, { ...s, tenant: "" });
+    return { ok: true };
   });
 
   app.get("/api/audit", async (req, reply) => {

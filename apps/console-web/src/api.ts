@@ -5,8 +5,11 @@ export type WidgetType = "GREET" | "TABS" | "SEARCH" | "BALANCE" | "OFFER" | "TR
 export type Role = "branding" | "rules" | "suppliers";
 
 export interface Me {
+  /** The bank being managed; empty for a platform operator on the All banks screen. */
   tenant: string;
   tenantName: string;
+  /** Platform operations team: can see every bank and open any of them. */
+  platform?: boolean;
   staffId: string;
   name: string;
   title: string;
@@ -122,6 +125,21 @@ export interface Supplier {
   fareTypes: string[];
 }
 
+/** One bank on the All banks screen. Parts that could not be loaded are null. */
+export interface TenantSummary {
+  id: string;
+  displayName: string;
+  status: string;
+  branding: {
+    theme: ThemeName; primaryColor: string; accentColor: string; logoUrl: string | null; pointsName: string;
+    pointsDisplay: "OFF_FARE" | "EARN"; earnPercent: string | null;
+  } | null;
+  layout: { version: number; widgets: number } | null;
+  suppliers: { enabled: number; total: number } | null;
+  strategy: string | null;
+  lastChange: { at: string; staffName: string; action: string } | null;
+}
+
 export interface AuditEntry {
   at: string;
   staffName: string;
@@ -154,6 +172,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   demoBanks: () => request<DemoBank[]>("GET", "/auth/mock/staff"),
+  platformStaff: () => request<DemoBank["staff"]>("GET", "/auth/mock/platform-staff"),
+  tenants: () => request<TenantSummary[]>("GET", "/api/platform/tenants"),
+  enterTenant: (tenant: string) => request<{ tenant: string; tenantName: string }>("POST", "/api/platform/enter", { tenant }),
+  exitTenant: () => request<{ ok: boolean }>("POST", "/api/platform/exit"),
   me: () => request<Me>("GET", "/api/me"),
   logout: () => request<{ ok: boolean }>("POST", "/api/logout"),
   audit: () => request<AuditEntry[]>("GET", "/api/audit"),
