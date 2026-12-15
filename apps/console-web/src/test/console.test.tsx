@@ -5,8 +5,11 @@ import { contrastWithWhite, previewExperience } from "../brand";
 import { Preview } from "../components/Preview";
 import { BrandingPage } from "../pages/BrandingPage";
 import { LayoutPage } from "../pages/LayoutPage";
+import { insightsFor, ReportsPage } from "../pages/ReportsPage";
 import { RulesPage } from "../pages/RulesPage";
 import { SuppliersPage } from "../pages/SuppliersPage";
+import type { Me, SupplierReport } from "../api";
+import { UsersPage } from "../pages/UsersPage";
 import { experience, layouts, me, mockFetch, policy, simulation, suppliers } from "./fixtures";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ""; });
@@ -89,6 +92,110 @@ describe("platform team", () => {
     });
     render(<App />);
     expect((await screen.findByRole("link", { name: /Arun Verma/ })).getAttribute("href")).toBe("/auth/mock/platform-login?staff=arun");
+  });
+});
+
+describe("users and rights", () => {
+  const users = () => [
+    { id: "priya", name: "Priya Menon", email: "priya.menon@aurorabank.example", title: "Admin", roles: ["BRANDING", "REPORTS", "RULES", "SUPPLIERS", "USERS"],
+      status: "ACTIVE", createdAt: "2026-12-13T08:00:00Z", lastSignInAt: "2026-12-15T09:00:00Z" },
+    { id: "rahul", name: "Rahul Iyer", email: "rahul.iyer@aurorabank.example", title: "Marketing", roles: ["BRANDING"],
+      status: "ACTIVE", createdAt: "2026-12-13T08:00:00Z", lastSignInAt: null },
+  ];
+  const policy = { sessionHours: 8, mfaRequired: true, emailDomain: "aurorabank.example" };
+  const admin = { ...me(), roles: ["branding", "rules", "suppliers", "users", "reports"] as Me["roles"], staffId: "priya" };
+
+  it("changes a user's rights and disables another, but never offers to disable yourself", async () => {
+    const seen = mockFetch({
+      "GET /api/users": () => ({ body: users() }),
+      "GET /api/sign-in-policy": () => ({ body: policy }),
+      "PUT /api/users/rahul": (b) => ({ body: b }),
+    });
+    render(<UsersPage me={admin} onSignedOut={noop} />);
+    const rahul = await screen.findByRole("group", { name: "Rights for Rahul Iyer" });
+    fireEvent.click(within(rahul).getByLabelText("Reports"));
+    const row = rahul.closest("tr")!;
+    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Save rights" }));
+    await screen.findByText(/rights are updated/);
+    expect(seen.find((s) => s.method === "PUT")?.body).toEqual({ roles: ["branding", "reports"], status: "ACTIVE", title: "Marketing" });
+    const priyaRow = screen.getByRole("group", { name: "Rights for Priya Menon" }).closest("tr") as HTMLElement;
+    expect(within(priyaRow).queryByRole("button", { name: "Disable" })).toBeNull();
+    expect(within(priyaRow).getByText("You")).toBeTruthy();
+  });
+
+  it("invites only work emails at the bank's domain", async () => {
+    const seen = mockFetch({
+      "GET /api/users": () => ({ body: users() }),
+      "GET /api/sign-in-policy": () => ({ body: policy }),
+      "POST /api/users": (b) => ({ status: 201, body: b }),
+    });
+    render(<UsersPage me={admin} onSignedOut={noop} />);
+    fireEvent.change(await screen.findByLabelText("Full name"), { target: { value: "Ira Das" } });
+    fireEvent.change(screen.getByLabelText("Work email"), { target: { value: "ira@gmail.com" } });
+    expect(screen.getByRole("alert").textContent).toContain("@aurorabank.example");
+    expect((screen.getByRole("button", { name: "Add user" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Work email"), { target: { value: "ira.das@aurorabank.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+    await screen.findByText(/is invited/);
+    expect(seen.find((s) => s.method === "POST")?.body).toEqual({ name: "Ira Das", email: "ira.das@aurorabank.example", title: "", roles: ["reports"] });
+  });
+
+  it("is closed to people without the users right", () => {
+    render(<UsersPage me={me(["branding"])} onSignedOut={noop} />);
+    expect(screen.getByRole("note").textContent).toContain("Only people with the Users right");
+  });
+});
+
+describe("supplier reports", () => {
+  const score = (id: string, name: string, over: Partial<SupplierReport["suppliers"][number]> = {}) => ({
+    id, name, product: "FLIGHTS" as const, bookings: 100, value: 600000, margin: 24000, marginPct: 4, share: 50, valueChangePct: 5,
+    uptimePct: 99.95, p50Ms: 400, p95Ms: 1100, errorPct: 0.4, confirmPct: 99.2, confirmSeconds: 9, priceChangePct: 2, lookToBook: 40, healthNow: "CLOSED", ...over,
+  });
+  const report = (days: number): SupplierReport => ({
+    demoData: true, note: "Demo data: a generated history.", period: { days, from: "2026-12-08", to: "2026-12-14" }, product: "ALL",
+    totals: { bookings: 200, value: 12_500_000, margin: 52000, marginPct: 4.16, avgValue: 6000, conversionPct: 2.1, failedPct: 5,
+      valueChangePct: 10, bookingsChangePct: -3.5, marginChangePct: 8, pointsValuePct: 21 },
+    daily: [{ date: "2026-12-13", bookings: 90, value: 540000, margin: 23000 }, { date: "2026-12-14", bookings: 110, value: 660000, margin: 29000 }],
+    suppliers: [score("air", "AirHub (mock)", { share: 60, value: 720000 }), score("sky", "Skyline Travel (mock)", { uptimePct: 99.4, marginPct: 5.2, priceChangePct: 5.5, healthNow: "OPEN" })],
+    sectors: [{ origin: "DEL", destination: "BOM", bookings: 40, value: 220000, avgFare: 5500, topSupplier: "AirHub (mock)" }],
+    destinations: [{ city: "Goa", bookings: 12, roomNights: 36, value: 280000, avgNightlyRate: 7800, topSupplier: "StayGrid (demo)" }],
+    failures: [{ reason: "Payment declined", count: 6 }],
+  });
+
+  it("shows totals, call-outs, the scorecard and top lists, and refetches for a new period", async () => {
+    const seen = mockFetch({
+      "GET /api/reports/suppliers?days=30&product=ALL": () => ({ body: report(30) }),
+      "GET /api/reports/suppliers?days=7&product=ALL": () => ({ body: report(7) }),
+    });
+    render(<ReportsPage me={me(["reports"])} onSignedOut={noop} />);
+    expect(await screen.findByText("₹1.25 Cr")).toBeTruthy();
+    expect(screen.getByText(/▼ 3.5% vs previous/)).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toMatch(/^Demo data/);
+    expect(screen.getByText(/Skyline Travel \(mock\) is below the 99.9% uptime target/)).toBeTruthy();
+    expect(screen.getByText("Breach")).toBeTruthy();
+    expect(screen.getByText("Paused")).toBeTruthy();
+    expect(screen.getByText("DEL → BOM")).toBeTruthy();
+    expect(screen.getByText("Goa")).toBeTruthy();
+    fireEvent.mouseEnter(screen.getAllByTestId("bar-hit")[1]!);
+    expect(screen.getByRole("status").textContent).toContain("110 bookings");
+    fireEvent.click(screen.getByRole("button", { name: "Show as table" }));
+    expect(screen.getByRole("table", { name: /Daily bookings/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
+    await waitFor(() => expect(seen.some((s) => s.url.includes("days=7"))).toBe(true));
+  });
+
+  it("uses the all-banks report for the platform team", async () => {
+    const seen = mockFetch({ "GET /api/platform/reports/suppliers?days=30&product=ALL": () => ({ body: report(30) }) });
+    render(<ReportsPage me={{ ...me([]), platform: true, tenant: "" }} onSignedOut={noop} scope="platform" />);
+    expect(await screen.findByText(/for all banks/)).toBeTruthy();
+    expect(seen[0]!.url).toContain("/api/platform/");
+  });
+
+  it("is closed without the reports right, and call-outs skip what is fine", () => {
+    render(<ReportsPage me={me(["branding"])} onSignedOut={noop} />);
+    expect(screen.getByRole("note").textContent).toContain("Reports right");
+    const calm = { ...report(7), suppliers: [score("air", "AirHub (mock)")] };
+    expect(insightsFor(calm)).toHaveLength(2);
   });
 });
 

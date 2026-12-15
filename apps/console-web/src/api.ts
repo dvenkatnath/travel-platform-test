@@ -2,7 +2,21 @@
 
 export type ThemeName = "CLASSIC" | "PREMIUM" | "VIVID";
 export type WidgetType = "GREET" | "TABS" | "SEARCH" | "BALANCE" | "OFFER" | "TRIPS" | "TRUST";
-export type Role = "branding" | "rules" | "suppliers";
+export type Role = "branding" | "rules" | "suppliers" | "users" | "reports";
+
+/** A console user as tenant config holds them. Roles come back in capitals. */
+export interface ConsoleUser {
+  id: string;
+  name: string;
+  email: string;
+  title: string | null;
+  roles: string[];
+  status: "INVITED" | "ACTIVE" | "DISABLED";
+  createdAt: string;
+  lastSignInAt: string | null;
+}
+
+export interface SignInPolicy { sessionHours: number; mfaRequired: boolean; emailDomain: string | null }
 
 export interface Me {
   /** The bank being managed; empty for a platform operator on the All banks screen. */
@@ -19,7 +33,7 @@ export interface Me {
 export interface DemoBank {
   id: string;
   displayName: string;
-  staff: Array<{ id: string; name: string; title: string }>;
+  staff: Array<{ id: string; name: string; title: string; invited?: boolean }>;
 }
 
 export interface Branding {
@@ -158,6 +172,30 @@ export class ApiError extends Error {
   }
 }
 
+export type ReportProduct = "ALL" | "FLIGHTS" | "HOTELS";
+
+export interface SupplierScore {
+  id: string; name: string; product: "FLIGHTS" | "HOTELS";
+  bookings: number; value: number; margin: number; marginPct: number; share: number; valueChangePct: number | null;
+  uptimePct: number; p50Ms: number; p95Ms: number; errorPct: number; confirmPct: number; confirmSeconds: number;
+  priceChangePct: number; lookToBook: number; healthNow: string | null;
+}
+
+export interface SupplierReport {
+  demoData: boolean; note: string;
+  period: { days: number; from: string; to: string };
+  product: ReportProduct;
+  totals: {
+    bookings: number; value: number; margin: number; marginPct: number; avgValue: number; conversionPct: number; failedPct: number;
+    valueChangePct: number | null; bookingsChangePct: number | null; marginChangePct: number | null; pointsValuePct: number;
+  };
+  daily: Array<{ date: string; bookings: number; value: number; margin: number }>;
+  suppliers: SupplierScore[];
+  sectors: Array<{ origin: string; destination: string; bookings: number; value: number; avgFare: number; topSupplier: string | null }>;
+  destinations: Array<{ city: string; bookings: number; roomNights: number; value: number; avgNightlyRate: number; topSupplier: string | null }>;
+  failures: Array<{ reason: string; count: number }>;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = method === "GET" ? {} : { "x-tp-console": "1" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -175,6 +213,14 @@ export const api = {
   platformStaff: () => request<DemoBank["staff"]>("GET", "/auth/mock/platform-staff"),
   tenants: () => request<TenantSummary[]>("GET", "/api/platform/tenants"),
   enterTenant: (tenant: string) => request<{ tenant: string; tenantName: string }>("POST", "/api/platform/enter", { tenant }),
+  users: () => request<ConsoleUser[]>("GET", "/api/users"),
+  inviteUser: (u: { name: string; email: string; title: string; roles: Role[] }) => request<ConsoleUser>("POST", "/api/users", u),
+  updateUser: (id: string, change: { roles: Role[]; status: ConsoleUser["status"]; title: string | null }) =>
+    request<ConsoleUser>("PUT", `/api/users/${encodeURIComponent(id)}`, change),
+  signInPolicy: () => request<SignInPolicy>("GET", "/api/sign-in-policy"),
+  saveSignInPolicy: (p: SignInPolicy) => request<SignInPolicy>("PUT", "/api/sign-in-policy", p),
+  supplierReport: (days: number, product: ReportProduct, scope: "bank" | "platform") =>
+    request<SupplierReport>("GET", `/api/${scope === "platform" ? "platform/" : ""}reports/suppliers?days=${days}&product=${product}`),
   exitTenant: () => request<{ ok: boolean }>("POST", "/api/platform/exit"),
   me: () => request<Me>("GET", "/api/me"),
   logout: () => request<{ ok: boolean }>("POST", "/api/logout"),

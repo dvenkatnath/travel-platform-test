@@ -42,7 +42,7 @@ export function SignIn() {
                 <li key={s.id}>
                   <a className="btn btn-secondary" href={`/auth/mock/login?bank=${b.id}&staff=${s.id}`}>
                     <strong>{s.name}</strong>
-                    <span className="muted small">{s.title}</span>
+                    <span className="muted small">{s.title}{s.invited ? " · invited, first sign-in" : ""}</span>
                   </a>
                 </li>
               ))}

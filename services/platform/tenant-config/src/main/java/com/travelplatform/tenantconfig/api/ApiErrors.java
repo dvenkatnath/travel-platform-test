@@ -1,5 +1,7 @@
 package com.travelplatform.tenantconfig.api;
 
+import com.travelplatform.tenantconfig.access.AccessRefusedException;
+import com.travelplatform.tenantconfig.access.UserNotFoundException;
 import com.travelplatform.tenantconfig.domain.InvalidConfigException;
 import com.travelplatform.tenantconfig.domain.TenantNotFoundException;
 import org.springframework.http.HttpStatus;
@@ -23,6 +25,16 @@ class ApiErrors {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
 
+    @ExceptionHandler(UserNotFoundException.class)
+    ProblemDetail noUser(UserNotFoundException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(AccessRefusedException.class)
+    ProblemDetail refused(AccessRefusedException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ProblemDetail invalidBody(MethodArgumentNotValidException e) {
         String detail = e.getBindingResult().getFieldErrors().stream()
@@ -35,6 +47,6 @@ class ApiErrors {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail unreadable(HttpMessageNotReadableException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
-                "Request body is not valid JSON for this endpoint, or names an unknown theme or widget");
+                "Request body is not valid JSON for this endpoint, or names an unknown theme, widget, role or status");
     }
 }
