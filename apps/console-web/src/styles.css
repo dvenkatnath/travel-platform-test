@@ -175,3 +175,17 @@ h3 { margin: 8px 0; font-size: 14px; font-weight: 700; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
 .field.narrow { max-width: 360px; margin-bottom: 8px; }
+
+/* All banks (platform team) */
+.tenant-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.tenant-card { position: relative; overflow: hidden; padding-top: 26px; }
+.tenant-card h2 { margin: 0; font-size: 18px; }
+.tenant-stripe { position: absolute; inset: 0 0 auto 0; height: 8px; }
+.tenant-name { display: flex; gap: 10px; align-items: center; }
+.tenant-name img { border-radius: 6px; }
+.tenant-card .btn { margin-top: auto; }
+.stat-num.small-num { font-size: 15px; }
+.platform-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 14px;
+  margin-bottom: 18px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); font-size: 14px; }
+.nav-back { font-weight: 600; }
+.signin-platform { border-style: dashed; }

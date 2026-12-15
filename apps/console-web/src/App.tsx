@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, SignedOut, type Me } from "./api";
 import { Activity } from "./pages/Activity";
+import { AllBanks } from "./pages/AllBanks";
 import { BrandingPage } from "./pages/BrandingPage";
 import { LayoutPage } from "./pages/LayoutPage";
 import { RulesPage } from "./pages/RulesPage";
@@ -28,11 +29,13 @@ export function App() {
   const [boot, setBoot] = useState<Boot>({ kind: "loading" });
   const [page, setPage] = useState<PageId>(pageFromHash);
 
-  useEffect(() => {
+  const loadMe = useCallback(() => {
     api.me()
       .then((me) => setBoot({ kind: "ready", me }))
       .catch((e: unknown) => setBoot(e instanceof SignedOut ? { kind: "signed-out" } : { kind: "error", message: (e as Error).message }));
   }, []);
+
+  useEffect(loadMe, [loadMe]);
 
   useEffect(() => {
     const onHash = () => setPage(pageFromHash());
@@ -49,24 +52,61 @@ export function App() {
   const { me } = boot;
   const logout = () => api.logout().finally(signedOut);
   const props = { me, onSignedOut: signedOut };
+  const allBanks = () => {
+    api.exitTenant().then(loadMe).catch((e: unknown) => (e instanceof SignedOut ? signedOut() : loadMe()));
+  };
+  const entered = () => {
+    window.location.hash = "#branding";
+    setPage("branding");
+    loadMe();
+  };
+  const foot = (
+    <div className="nav-foot">
+      <span className="who">{me.name}</span>
+      <span className="muted small">{me.title}</span>
+      <button type="button" className="link" onClick={logout}>Sign out</button>
+    </div>
+  );
+
+  // The platform team starts on every bank, then opens one.
+  if (me.platform && !me.tenant) {
+    return (
+      <div className="shell">
+        <nav aria-label="Console" className="nav">
+          <span className="nav-title">Travel console</span>
+          <a href="#" aria-current="page">All banks</a>
+          <span className="nav-soon">Suppliers (platform)</span>
+          <span className="nav-soon">Onboard a bank</span>
+          {foot}
+        </nav>
+        <div className="main">
+          <header className="topbar"><span className="pill pill-strong">Platform team</span></header>
+          <AllBanks me={me} onSignedOut={signedOut} onEnter={entered} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="shell">
       <nav aria-label="Console" className="nav">
         <span className="nav-title">Travel console</span>
+        {me.platform && <button type="button" className="link nav-back" onClick={allBanks}>← All banks</button>}
         {PAGES.map((p) => (
           <a key={p.id} href={`#${p.id}`} aria-current={page === p.id ? "page" : undefined}>{p.label}</a>
         ))}
         <span className="nav-soon">Offers and points</span>
         <span className="nav-soon">Bookings</span>
         <span className="nav-soon">Reports</span>
-        <div className="nav-foot">
-          <span className="who">{me.name}</span>
-          <span className="muted small">{me.title}</span>
-          <button type="button" className="link" onClick={logout}>Sign out</button>
-        </div>
+        {foot}
       </nav>
       <div className="main">
+        {me.platform && (
+          <div className="platform-bar" role="status">
+            <span>You are managing <strong>{me.tenantName}</strong> as the platform team. {me.tenantName} can see your changes in Recent changes.</span>
+            <button type="button" className="btn btn-secondary btn-small" onClick={allBanks}>Back to all banks</button>
+          </div>
+        )}
         <header className="topbar">
           <span className="pill pill-strong" data-testid="tenant">Tenant: {me.tenantName}</span>
           <span className="pill pill-green">Own database · Mumbai, DR Hyderabad</span>

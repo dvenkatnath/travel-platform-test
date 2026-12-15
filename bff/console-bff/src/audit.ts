@@ -30,7 +30,9 @@ export class AuditLog {
 
   record(staff: StaffSession, action: string, detail: string, outcome: AuditEntry["outcome"]): AuditEntry {
     const entry: AuditEntry = {
-      at: new Date(this.now()).toISOString(), tenant: staff.tenant, staffId: staff.staffId, staffName: staff.name,
+      at: new Date(this.now()).toISOString(), tenant: staff.tenant, staffId: staff.staffId,
+      // A bank can always tell its own staff's changes from the platform team's.
+      staffName: staff.platform ? `${staff.name} (platform team)` : staff.name,
       action, detail, outcome,
     };
     const list = this.byTenant.get(staff.tenant) ?? [];
