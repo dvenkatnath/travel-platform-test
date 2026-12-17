@@ -1,0 +1,20 @@
+# The demo banks' own databases on Railway, reached over the private network.
+# Hosts and passwords come from the booking service's Railway variables.
+tp:
+  tenancy:
+    tenants:
+      aurora:
+        display-name: Aurora Bank
+        jdbc-url: jdbc:postgresql://${AURORA_DB_HOST}:5432/travel
+        username: travel
+        password: ${AURORA_DB_PASSWORD}
+      meridian:
+        display-name: Meridian Bank
+        jdbc-url: jdbc:postgresql://${MERIDIAN_DB_HOST}:5432/travel
+        username: travel
+        password: ${MERIDIAN_DB_PASSWORD}
+      saffron:
+        display-name: Saffron Finance
+        jdbc-url: jdbc:postgresql://${SAFFRON_DB_HOST}:5432/travel
+        username: travel
+        password: ${SAFFRON_DB_PASSWORD}

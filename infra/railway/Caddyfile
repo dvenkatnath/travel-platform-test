@@ -1,0 +1,59 @@
+# Front door on Railway (copy of infra/server/Caddyfile with the BFF addresses from the environment).
+# - Customer app on CUSTOMER_SITE (default :80), bank console on CONSOLE_SITE (default :8081).
+#   Set both to domain names (e.g. travel.example.com) and Caddy gets HTTPS certificates itself.
+# - Everything that signs someone in or returns data sits behind one shared demo password, so a
+#   stranger who finds the address cannot use the mock sign-in. The static app shells are public:
+#   they hold no data, and the console's live preview frames the customer app without signing in.
+{
+	admin off
+}
+
+(demo_password) {
+	basic_auth {
+		{$DEMO_USER:demo} {$DEMO_PASSWORD_HASH}
+	}
+}
+
+(hardening) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+	encode zstd gzip
+}
+
+{$CUSTOMER_SITE::80} {
+	import hardening
+	header Content-Security-Policy "frame-ancestors 'self' {$PUBLIC_CONSOLE_URL}"
+
+	@api path /api/* /sso/*
+	handle @api {
+		import demo_password
+		reverse_proxy {$CUSTOMER_BFF_UPSTREAM:customer-bff:8090}
+	}
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle {
+		root * /srv/customer
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+{$CONSOLE_SITE::8081} {
+	import hardening
+	header Content-Security-Policy "frame-ancestors 'none'"
+
+	@api path /api/* /auth/*
+	handle @api {
+		import demo_password
+		reverse_proxy {$CONSOLE_BFF_UPSTREAM:console-bff:8091}
+	}
+	handle {
+		root * /srv/console
+		try_files {path} /index.html
+		file_server
+	}
+}

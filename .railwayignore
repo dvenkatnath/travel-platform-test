@@ -1,0 +1,9 @@
+**/node_modules
+**/build
+**/dist
+**/.gradle
+typescript/
+uploads/
+.env
+infra/server/.env
+.localca/
