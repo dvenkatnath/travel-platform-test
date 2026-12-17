@@ -90,7 +90,7 @@ export function buildApp(deps: Deps): FastifyInstance {
     if (!s) return reply;
     const res = await deps.fetch(`${config.tenantConfigUrl}/api/v1/tenants/${encodeURIComponent(s.tenant)}/experience`);
     if (!res.ok) return reply.code(502).send({ detail: "Travel is unavailable right now." });
-    reply.header("Cache-Control", "private, max-age=60");
+    reply.header("Cache-Control", "no-store");
     return res.json();
   });
 
