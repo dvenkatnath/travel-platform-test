@@ -19,7 +19,7 @@ export function Home({ experience, customer, search, onSearchChange, onSubmit, p
   const props = { experience, customer, tokens, search, onSearchChange, onSubmit, points, trips };
   return (
     <>
-      <Header experience={experience} />
+      <Header experience={experience} showSignOut={!new URLSearchParams(window.location.search).has("preview")} />
       <main className="home" data-layout-version={experience.layout.version}>
         {experience.layout.widgets.map((name, i) => {
           const Widget = widgetFor(name);
