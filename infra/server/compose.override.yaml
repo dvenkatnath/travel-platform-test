@@ -1,0 +1,9 @@
+services:
+  supplier-gateway:
+    environment:
+      ELKANIO_REFRESH_TOKEN: ${ELKANIO_REFRESH_TOKEN:-}
+      ELKANIO_BASE_URL: ${ELKANIO_BASE_URL:-https://dev-booking.elkanio.com/api}
+      TP_GATEWAY_SEARCHBUDGET: 8s
+  srp-decision:
+    environment:
+      TP_SRP_SUPPLIERGATEWAY_TIMEOUT: 10s

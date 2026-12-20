@@ -6,6 +6,7 @@ plugins { id("tp.spring-service") }
 dependencies {
     implementation(project(":connector-kit"))
     implementation(project(":mock"))
+    implementation(project(":elkanio"))
     implementation(project(":aerticket"))
     implementation(libs.spring.boot.starter.webmvc)
     implementation(libs.spring.boot.starter.jdbc)
