@@ -102,6 +102,15 @@ export function buildApp(deps: Deps): FastifyInstance {
     return { ...staff, roles: toRoles((up.body as UpstreamUser).roles) };
   };
 
+  /**
+   * Someone reading one bank's settings. Their access is re-checked like a write, so a user who
+   * was disabled or removed stops seeing the bank's data at once, not when their session ends.
+   */
+  const readerOf = async (req: FastifyRequest, reply: FastifyReply): Promise<StaffSession | null> => {
+    const session = staffOf(req, reply);
+    return session ? fresh(session, reply) : null;
+  };
+
   const withRole = async (req: FastifyRequest, reply: FastifyReply, role: Role, action: string): Promise<StaffSession | null> => {
     const session = staffOf(req, reply);
     if (!session) return null;
@@ -289,7 +298,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   });
 
   app.get("/api/audit", async (req, reply) => {
-    const s = staffOf(req, reply);
+    const s = await readerOf(req, reply);
     if (!s) return reply;
     return audit.recent(s.tenant);
   });
@@ -297,13 +306,13 @@ export function buildApp(deps: Deps): FastifyInstance {
   // --- Theme, branding and home layout --------------------------------------------------
 
   app.get("/api/experience", async (req, reply) => {
-    const s = staffOf(req, reply);
+    const s = await readerOf(req, reply);
     if (!s) return reply;
     return relay(reply, await call(tenantConfig(s, "/experience")), "Settings are unavailable right now.");
   });
 
   app.get("/api/branding", async (req, reply) => {
-    const s = staffOf(req, reply);
+    const s = await readerOf(req, reply);
     if (!s) return reply;
     return relay(reply, await call(tenantConfig(s, "/branding")), "Settings are unavailable right now.");
   });
@@ -339,7 +348,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   });
 
   app.get("/api/layouts", async (req, reply) => {
-    const s = staffOf(req, reply);
+    const s = await readerOf(req, reply);
     if (!s) return reply;
     return relay(reply, await call(tenantConfig(s, "/layouts")), "Layouts are unavailable right now.");
   });
@@ -367,7 +376,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   // --- Search results rules ------------------------------------------------------------
 
   app.get("/api/srp/policy", async (req, reply) => {
-    const s = staffOf(req, reply);
+    const s = await readerOf(req, reply);
     if (!s) return reply;
     return relay(reply, await call(srp(s, "/policy")), "Search rules are unavailable right now.");
   });
@@ -397,7 +406,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   interface TenantSupplier { id: string; displayName: string; enabled: boolean; circuit: string }
 
   app.get("/api/suppliers", async (req, reply) => {
-    const s = staffOf(req, reply);
+    const s = await readerOf(req, reply);
     if (!s) return reply;
     const [all, mine] = await Promise.all([call(gateway("/suppliers")), call(gateway(`/tenants/${encodeURIComponent(s.tenant)}/suppliers`))]);
     if (mine.status !== 200 || !Array.isArray(mine.body)) return relay(reply, mine, "Suppliers are unavailable right now.");

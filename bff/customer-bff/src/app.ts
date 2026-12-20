@@ -24,6 +24,13 @@ export function buildApp(deps: Deps): FastifyInstance {
   const app = Fastify({ logger: false });
   app.register(cookie);
 
+  // A platform service that cannot be reached (fetch throws) is a plain 502 with a message the app
+  // can show, never a raw 500 with internal error text. Bad requests keep their own status.
+  app.setErrorHandler((error: { statusCode?: number }, _req, reply) => {
+    if (error.statusCode !== undefined && error.statusCode >= 400 && error.statusCode < 500) return reply.send(error);
+    return reply.code(502).send({ detail: "Travel is unavailable right now. Please try again." });
+  });
+
   const requireSession = (req: FastifyRequest, reply: FastifyReply): Session | null => {
     const session = decodeSession(req.cookies[SESSION_COOKIE], config.sessionSecret, nowSeconds(deps));
     if (!session) {
@@ -57,7 +64,7 @@ export function buildApp(deps: Deps): FastifyInstance {
     // Stands in for each bank's app during demos: pick a fictional customer, get handed off.
     app.get<{ Querystring: { bank?: string; persona?: string } }>("/sso/mock/login", async (req, reply) => {
       const bank = req.query.bank ?? "";
-      const personas = PERSONAS[bank];
+      const personas = Object.hasOwn(PERSONAS, bank) ? PERSONAS[bank] : undefined;
       if (!personas) return reply.code(404).send({ detail: "Unknown demo bank" });
       const persona = personas.find((p) => p.id === req.query.persona) ?? personas[0]!;
       const token = issueHandoff({ ...persona.claims, bank, exp: nowSeconds(deps) + 120 }, config.bankSecrets[bank]!);

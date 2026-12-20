@@ -1,6 +1,12 @@
 spring:
   application:
     name: booking
+  jackson:
+    datatype:
+      datetime:
+        # Keep each airport's own UTC offset on flight times (the app shows local times as printed on
+        # the ticket). Jackson otherwise moves every time it reads to UTC.
+        adjust-dates-to-context-time-zone: false
   config:
     # The demo banks' own databases (infra/local), from the repo root or the service folder.
     import: optional:file:./infra/local/tenants.local.yaml,optional:file:../../../infra/local/tenants.local.yaml

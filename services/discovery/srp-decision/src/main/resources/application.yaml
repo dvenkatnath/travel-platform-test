@@ -1,6 +1,12 @@
 spring:
   application:
     name: srp-decision
+  jackson:
+    datatype:
+      datetime:
+        # Keep each airport's own UTC offset on flight times (the app shows local times as printed on
+        # the ticket). Jackson otherwise moves every time it reads to UTC.
+        adjust-dates-to-context-time-zone: false
   datasource:
     url: ${CONTROL_PLANE_DB_URL:jdbc:postgresql://localhost:5432/control_plane}
     username: ${CONTROL_PLANE_DB_USER:travel}

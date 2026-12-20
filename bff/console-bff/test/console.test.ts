@@ -285,6 +285,15 @@ test("taking a right away or disabling a user takes effect at once", async () =>
   assert.match(me.json().detail, /removed/);
 });
 
+test("a disabled user can no longer read the bank's settings, rules or history", async () => {
+  const { app, staff } = setup();
+  const { cookie } = await signIn(app, "aurora", "rahul");
+  const reads = ["/api/experience", "/api/branding", "/api/layouts", "/api/srp/policy", "/api/suppliers", "/api/audit"];
+  for (const url of reads) assert.equal((await app.inject({ url, headers: { cookie } })).statusCode, 200, url);
+  staff.get("aurora/rahul")!.status = "DISABLED";
+  for (const url of reads) assert.equal((await app.inject({ url, headers: { cookie } })).statusCode, 401, url);
+});
+
 test("user admins list, invite and change users; the platform team never counts as themselves", async () => {
   const { app, calls } = setup((c) => (c.url.endsWith("/console-users") && c.method === "GET" ? { status: 200, body: [{ id: "priya" }] } : undefined));
   const { cookie } = await signIn(app, "aurora", "priya");
