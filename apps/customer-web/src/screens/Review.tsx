@@ -19,6 +19,9 @@ interface Props {
   pointsLine?: (price: number) => string | null;
   onSessionExpired: () => void;
   loadQuote?: typeof api.quote;
+  /** Details already entered, when the customer comes back from the pay screen. */
+  initialTravellers?: Traveller[] | undefined;
+  initialContact?: Contact | undefined;
 }
 
 const NAME = /^[\p{L} .'-]{1,40}$/u;
@@ -69,11 +72,12 @@ const contactValid = (c: Contact) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email) 
 
 /** Price check and traveller details, prefilled from what the bank shared. */
 export function Review({ experience, customer, search, offerRef, returnOfferRef, onBack, onContinue, onSessionExpired, pointsLine,
-  seenPrice, returnSeenPrice, loadQuote = api.quote }: Props) {
+  seenPrice, returnSeenPrice, loadQuote = api.quote, initialTravellers, initialContact }: Props) {
   const [quotes, setQuotes] = useState<{ out: Quote; back: Quote | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [travellers, setTravellers] = useState<Traveller[]>(() => blankTravellers(search, customer));
-  const [contact, setContact] = useState<Contact>({ email: customer.profile.email ?? "", phone: customer.profile.phone ?? "" });
+  const [travellers, setTravellers] = useState<Traveller[]>(() => initialTravellers ?? blankTravellers(search, customer));
+  const [contact, setContact] = useState<Contact>(
+    () => initialContact ?? { email: customer.profile.email ?? "", phone: customer.profile.phone ?? "" });
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {

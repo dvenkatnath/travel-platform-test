@@ -112,6 +112,14 @@ describe("Results", () => {
     render(<Results {...props} onPick={() => {}} load={vi.fn().mockRejectedValue(new Error("Flights are unavailable right now."))} />);
     expect((await screen.findByRole("alert")).textContent).toContain("Flights are unavailable");
   });
+
+  it("searches again when the customer taps Try again", async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error("Flights are unavailable right now.")).mockResolvedValue(results());
+    render(<Results {...props} onPick={() => {}} load={load} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(await screen.findByLabelText("Top pick")).toBeTruthy();
+  });
 });
 
 describe("FareSheet", () => {

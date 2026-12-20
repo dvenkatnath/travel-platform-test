@@ -14,9 +14,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.travelplatform.srp.source.OfferSource;
 import java.time.Clock;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +33,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -58,6 +62,21 @@ class SrpApiTest {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    JsonMapper json;
+
+    record Leg(java.time.OffsetDateTime departure) {}
+
+    @Test
+    void flightTimesFromTheGatewayKeepTheirAirportOffset() {
+        // Customers see times as printed on the ticket, so +05:30 must not be turned into UTC on the way in.
+        Leg leg = json.readValue("""
+                {"departure":"2027-01-15T06:00:00+05:30"}""", Leg.class);
+        assertThat(leg.departure().getOffset()).isEqualTo(ZoneOffset.ofHoursMinutes(5, 30));
+        assertThat(leg.departure().getHour()).isEqualTo(6);
+        assertThat(json.writeValueAsString(leg)).contains("2027-01-15T06:00:00+05:30");
+    }
 
     private ResultActions results(String tenant, String extra) throws Exception {
         return mvc.perform(post("/api/v1/flights/results").header("X-Tenant-Id", tenant)

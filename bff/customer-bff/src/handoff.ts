@@ -46,7 +46,8 @@ export function verifyHandoff(token: string, secrets: Record<string, string>, no
   } catch {
     throw new HandoffError("Malformed token");
   }
-  const secret = typeof claims.bank === "string" ? secrets[claims.bank] : undefined;
+  // Own keys only: a token naming "constructor" or "__proto__" must not find an inherited value.
+  const secret = typeof claims.bank === "string" && Object.hasOwn(secrets, claims.bank) ? secrets[claims.bank] : undefined;
   if (!secret) throw new HandoffError("Unknown bank");
   const expected = Buffer.from(sign(payload, secret));
   const given = Buffer.from(signature);
