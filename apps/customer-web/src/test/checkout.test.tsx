@@ -31,6 +31,13 @@ describe("points maths", () => {
     expect(pointsValue(1001, 0.5)).toBe(500);
     expect(pointsRange(points, 6000)).toEqual({ min: 500, max: 12000, usable: true });
     expect(pointsRange({ ...points, available: 300 }, 6000).usable).toBe(false);
+    // Max covers the whole fare even when a point's value rounds down (no ₹1 left to pay).
+    const miles = { available: 50000, value: "20000", programme: { pointsName: "Miles", rupeesPerPoint: "0.40", minRedeem: 500 } };
+    const max = pointsRange(miles, 5135).max;
+    expect(max).toBe(12838);
+    expect(cardAmount(5135, max, 0.4)).toBe(0);
+    // Never more points than the fare is worth.
+    expect(pointsValue(pointsRange({ ...miles, programme: { ...miles.programme, rupeesPerPoint: "2" } }, 5135).max, 2)).toBeLessThanOrEqual(5135);
     expect(cardAmount(6000, 12000, 0.5)).toBe(0);
     expect(cardAmount(6000, 4000, 0.5)).toBe(4000);
   });

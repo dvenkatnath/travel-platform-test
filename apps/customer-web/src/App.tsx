@@ -23,8 +23,8 @@ type Boot =
 type Screen =
   | { name: "home" }
   | { name: "results"; leg: "out" | "back" }
-  | { name: "review"; fare: Fare; returnFare?: Fare }
-  | { name: "pay"; quote: Quote; returnQuote: Quote | null; travellers: Traveller[]; contact: Contact }
+  | { name: "review"; fare: Fare; returnFare?: Fare | undefined; travellers?: Traveller[]; contact?: Contact }
+  | { name: "pay"; fare: Fare; returnFare?: Fare | undefined; quote: Quote; returnQuote: Quote | null; travellers: Traveller[]; contact: Contact }
   | { name: "processing"; booking: Booking }
   | { name: "done"; booking: Booking }
   | { name: "hotels"; search: HotelSearch; booking: Booking };
@@ -113,12 +113,15 @@ export function App() {
         <Review experience={experience} customer={customer} search={search} offerRef={screen.fare.offerRef}
           returnOfferRef={screen.returnFare?.offerRef} seenPrice={Number(screen.fare.price.amount)}
           returnSeenPrice={screen.returnFare ? Number(screen.returnFare.price.amount) : undefined} onBack={results} onSessionExpired={expire} pointsLine={linePoints}
-          onContinue={(quote, returnQuote, travellers, contact) => setScreen({ name: "pay", quote, returnQuote, travellers, contact })} />
+          initialTravellers={screen.travellers} initialContact={screen.contact}
+          onContinue={(quote, returnQuote, travellers, contact) =>
+            setScreen({ name: "pay", fare: screen.fare, returnFare: screen.returnFare, quote, returnQuote, travellers, contact })} />
       )}
       {screen.name === "pay" && (
         <Pay experience={experience} customer={customer} search={search} quote={screen.quote} returnQuote={screen.returnQuote}
           travellers={screen.travellers}
-          contact={screen.contact} onBack={results} onStarted={settle} onSessionExpired={expire} />
+          contact={screen.contact} onStarted={settle} onSessionExpired={expire}
+          onBack={() => setScreen({ name: "review", fare: screen.fare, returnFare: screen.returnFare, travellers: screen.travellers, contact: screen.contact })} />
       )}
       {screen.name === "processing" && (
         <Processing experience={experience} booking={screen.booking} onUpdate={settle} onSessionExpired={expire} />

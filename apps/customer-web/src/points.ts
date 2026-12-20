@@ -11,10 +11,16 @@ export interface PointsRange {
   usable: boolean;
 }
 
-/** How many points a customer may put towards a price: up to their balance and the fare's value. */
+/**
+ * How many points a customer may put towards a price: up to their balance, and no more than it takes
+ * to cover the whole fare. Because a point's value rounds down, covering the fare can need a point
+ * more than price / rate (₹5,135 at ₹0.40 is 12,838 points, not 12,837 which would leave ₹1 to pay).
+ */
 export function pointsRange(points: Points, price: number): PointsRange {
   const rate = Number(points.programme.rupeesPerPoint);
-  const max = Math.min(points.available, Math.floor(price / rate + 1e-9));
+  let cover = Math.ceil(price / rate - 1e-9);
+  if (pointsValue(cover, rate) > price) cover -= 1;
+  const max = Math.min(points.available, cover);
   const min = points.programme.minRedeem;
   return { min, max, usable: max >= min && max > 0 };
 }

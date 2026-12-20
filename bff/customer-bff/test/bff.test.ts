@@ -200,3 +200,23 @@ test("the session carries the profile the bank shared, for prefilling checkout",
   const me = await app.inject({ url: "/api/session", headers: { cookie: cookieFrom(handoff) } });
   assert.equal(me.json().profile.lastName, "Singh");
 });
+
+test("a hand-off naming an inherited key as its bank is refused, not a server error", async () => {
+  const { app } = setup();
+  for (const bank of ["constructor", "__proto__", "toString"]) {
+    const res = await signIn(app, bank, "any-secret");
+    assert.equal(res.statusCode, 401, bank);
+  }
+  assert.equal((await app.inject({ url: "/sso/mock/login?bank=constructor" })).statusCode, 404);
+});
+
+test("a platform service that cannot be reached is a friendly 502", async () => {
+  const down = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+  const app = buildApp({ config, fetch: down, now: () => NOW });
+  const cookie = cookieFrom(await signIn(app));
+  const res = await app.inject({ method: "POST", url: "/api/flights/results", headers: { cookie },
+    payload: { origin: "DEL", destination: "BOM", departureDate: "2027-01-03" } });
+  assert.equal(res.statusCode, 502);
+  assert.match(res.json().detail, /unavailable/);
+  assert.equal((await app.inject({ method: "POST", url: "/api/bookings", headers: { cookie, "content-type": "application/json" }, payload: "{bad" })).statusCode, 400);
+});

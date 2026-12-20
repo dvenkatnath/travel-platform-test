@@ -29,6 +29,8 @@ const SORTS: Array<{ id: SortOrder; label: string }> = [
 export function Results({ experience, search, onSearchChange, onBack, onPick, onSessionExpired, pointsLine, leg, load = api.results }: Props) {
   const [sort, setSort] = useState<SortOrder>("RECOMMENDED");
   const [state, setState] = useState<State>({ kind: "loading" });
+  /** Bumped by "Try again" to search again with the same search and sort. */
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -41,7 +43,7 @@ export function Results({ experience, search, onSearchChange, onBack, onPick, on
         else setState({ kind: "error", message: e instanceof Error ? e.message : "Something went wrong." });
       });
     return () => { live = false; };
-  }, [search, sort, load, onSessionExpired]);
+  }, [search, sort, attempt, load, onSessionExpired]);
 
   const summary = state.kind === "ready" ? state.data.summary : null;
   const sortValue = (id: SortOrder) =>
@@ -94,7 +96,7 @@ export function Results({ experience, search, onSearchChange, onBack, onPick, on
         {state.kind === "error" && (
           <div className="card empty" role="alert">
             <p>{state.message}</p>
-            <button className="btn" onClick={() => setSort((s) => s)}>Try again</button>
+            <button className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
           </div>
         )}
         {state.kind === "ready" && state.data.journeys.length === 0 && (
